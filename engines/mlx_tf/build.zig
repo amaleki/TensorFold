@@ -64,6 +64,16 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&ergo_ref.step);
     b.step("test-ergo-ref-host", "Ergo's bf16 roundings in its reference math, without Metal").dependOn(&ergo_ref.step);
 
+    const host_config = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/ergo_config_test.zig"),
+        .target = b.graph.host,
+        .optimize = .Debug,
+        .link_libc = true,
+    }) });
+    const host_config_run = b.addRunArtifact(host_config);
+    test_step.dependOn(&host_config_run.step);
+    b.step("test-config-host", "Check model configuration without Metal").dependOn(&host_config_run.step);
+
     const test_tfq5_mod = b.createModule(.{
         .root_source_file = b.path("src/tfq5.zig"),
         .target = target,
