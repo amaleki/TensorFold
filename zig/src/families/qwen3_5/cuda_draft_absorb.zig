@@ -32,6 +32,15 @@ pub fn open(d: anytype, ctx: *Ctx, start_: u64, n_: usize) Span {
     return .{ .start = start, .n = n };
 }
 
+/// A prompt chunk's rows the window can still hold once the prompt's last row is in; the ones before are never read.
+pub fn promptSpan(start: u64, n: usize, prompt_len: usize, window: usize) Span {
+    // the first hold comes with the last prompt row still to absorb: its window starts a row earlier
+    const cut: u64 = (prompt_len -| 1) -| window;
+    if (start >= cut) return .{ .start = start, .n = n };
+    const skip: usize = @intCast(@min(@as(u64, n), cut - start));
+    return .{ .start = start + skip, .n = n - skip };
+}
+
 /// The context's window after its rows landed.
 pub fn close(d: anytype, ctx: *Ctx) void {
     if (ctx.end > d.c.window and ctx.begin < ctx.end - d.c.window) ctx.begin = ctx.end - d.c.window;
@@ -90,7 +99,9 @@ pub fn run(d: anytype, items: []const dr.Absorb) !void {
         // the target's features: its ring, `offset` the first row's position (cuda_native.zig's featuresFn)
         const n = if (it.rows) |rs| rs.len else it.features.rows;
         if (!batched) {
-            try d.absorb(ctx, it.features.buffer, it.features.offset, n, it.rows, it.prompt);
+            // a long prompt's chunks: only the rows its last window keeps go through the projections
+            const span: Span = if (it.prompt and it.rows == null) promptSpan(it.features.offset, n, it.stream.prompt().len, d.c.window) else .{ .start = it.features.offset, .n = n };
+            if (span.n > 0 or n == 0) try d.absorb(ctx, it.features.buffer, span.start, span.n, it.rows, it.prompt);
             continue;
         }
         if (n == 0) continue;

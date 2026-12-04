@@ -30,3 +30,14 @@ test "batched absorb: only with the switch, two or more distinct streams, every 
     wide[1].features.rows = 200; // past one pass's rows
     try t.expect(!absorbs.batches(true, &wide));
 }
+
+test "a prompt chunk absorbs only the rows the window holds when the prompt ends" {
+    // a 16,755-token prompt in 3,072-row chunks under a 2,048-row window: rows from 14,706 on
+    try t.expectEqual(absorbs.Span{ .start = 3072, .n = 0 }, absorbs.promptSpan(0, 3072, 16755, 2048));
+    try t.expectEqual(absorbs.Span{ .start = 14706, .n = 654 }, absorbs.promptSpan(12288, 3072, 16755, 2048));
+    try t.expectEqual(absorbs.Span{ .start = 15360, .n = 1394 }, absorbs.promptSpan(15360, 1394, 16755, 2048));
+    // a prompt within the window keeps every row
+    try t.expectEqual(absorbs.Span{ .start = 0, .n = 2048 }, absorbs.promptSpan(0, 2048, 2049, 2048));
+    try t.expectEqual(absorbs.Span{ .start = 1, .n = 2048 }, absorbs.promptSpan(0, 2049, 2050, 2048));
+    try t.expectEqual(absorbs.Span{ .start = 40, .n = 7 }, absorbs.promptSpan(40, 7, 0, 2048));
+}
