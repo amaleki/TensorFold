@@ -177,6 +177,8 @@ __device__ __forceinline__ void hc_writeback_norm(const __nv_bfloat16* H, __nv_b
         }
 }
 
+#include "flashnext_tap.cuh"
+
 // The build's shape: 2560 columns (10 slices) or, with -Dflashnext-shape=a3b, 2048 (8); 4 streams.
 #ifndef TF_FLASHNEXT_NC
 #define TF_FLASHNEXT_NC 10

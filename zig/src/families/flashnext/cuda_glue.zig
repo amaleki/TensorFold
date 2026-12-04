@@ -39,6 +39,7 @@ const Fns = struct {
     wbn0: cuda.Function,
     wbn_moe: cuda.Function,
     wbn_slices: cuda.Function,
+    tap: cuda.Function, // fn_tap_rows: a drafter's tap of the streams into its ring
     normalize: cuda.Function,
     normalize_cols: cuda.Function, // fn_hc_normalize's bits over 256-column slices (dims a multiple of 256)
     dense_mix8: cuda.Function, // fn_hc_dense_mix's bits, a warp a 32-column group, eight a block
@@ -135,6 +136,7 @@ pub const Glue = struct {
             .wbn0 = try g.hc.function("fn_hc_writeback_norm0"),
             .wbn_moe = try g.hc.function("fn_hc_writeback_norm_moe"),
             .wbn_slices = try g.hc.function("fn_hc_writeback_norm_slices"),
+            .tap = try g.hc.function("fn_tap_rows"),
             .normalize = try g.hc.function("fn_hc_normalize"),
             .normalize_cols = try g.hc.function("fn_hc_normalize_cols"),
             .dense_mix8 = try g.hc.function("fn_hc_dense_mix8"),
@@ -459,6 +461,16 @@ pub const Glue = struct {
         ints(&a, &.{ n, k, dims, nc, streams, sk });
         const shared: u32 = @intCast(16 * (per * 32 + 8) * 2 + 16 * per * 4);
         try go(g.f.down, s, .{ cdiv(rows, 16), cdiv(n, 64), sk }, 128, shared, &a);
+    }
+
+    /// A drafter's tap: `rows` rows of `ss` streams at `h` reduced (`mode`) into ring slot `at` of each row's position.
+    pub fn tapRows(g: *const Glue, s: cuda.Stream, h: u64, pos: u64, ring: u64, ring_rows: usize, width: usize, at: usize, rows: usize, d: usize, ss: usize, mode: usize) !void {
+        var a: cuda.Args = .{};
+        a.add(h);
+        a.add(pos);
+        a.add(ring);
+        ints(&a, &.{ ring_rows, width, at, d, ss, mode });
+        try go(g.f.tap, s, .{ rows, 1, 1 }, 256, 0, &a);
     }
 
     /// hcWriteback then hcNormalize with `scale` into `norm`, one block a row: Flash Next's 2560 columns and 4 streams.
