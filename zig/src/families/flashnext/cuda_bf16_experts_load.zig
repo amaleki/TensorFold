@@ -5,12 +5,13 @@ const std = @import("std");
 const cuda = @import("cuda");
 const experts = @import("cuda_modelopt_experts.zig");
 const fp8 = @import("cuda_fp8_experts_load.zig");
+const wt = @import("cuda_prompt_wt.zig");
 const fx = cuda.experts.Fp8Experts;
 
 const blk = fx.block;
 
 /// Whether `prefix`'s routed experts are the fused BF16 pair.
-pub fn present(store: anytype, prefix: []const u8) bool {
+pub fn present(store: *const wt.Store, prefix: []const u8) bool {
     var buf: [512]u8 = undefined;
     return store.has(std.fmt.bufPrint(&buf, "{s}.experts.gate_up_proj", .{prefix}) catch return false);
 }
@@ -57,7 +58,7 @@ fn quantize(src: []const u8, rows: usize, cols: usize, out: []u8, scale: []f32) 
 }
 
 /// The layer's `count` experts on one GPU, in cuda_fp8_experts_load.zig's buffers.
-pub fn load(a: std.mem.Allocator, d: *const cuda.Driver, store: anytype, prefix: []const u8, world: usize, dims: usize, width: usize, count: usize) !experts.Owned {
+pub fn load(a: std.mem.Allocator, d: *const cuda.Driver, store: *wt.Store, prefix: []const u8, world: usize, dims: usize, width: usize, count: usize) !experts.Owned {
     if (world != 1) return error.UnevenExpertSplit;
     const one = try fp8.Shape.of(dims, width);
     var buf: [512]u8 = undefined;
@@ -98,6 +99,10 @@ pub fn load(a: std.mem.Allocator, d: *const cuda.Driver, store: anytype, prefix:
     errdefer us.free();
     const ds = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(down_scale));
     return .{ .up = up, .down = down, .up_scale = us, .down_scale = ds, .width = width, .dims = dims, .count = count, .format = .fp8g };
+}
+
+test {
+    _ = code;
 }
 
 test "every E4M3 code is its own nearest code, and a value between two codes takes the nearer" {

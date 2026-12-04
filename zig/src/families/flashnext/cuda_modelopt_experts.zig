@@ -86,7 +86,9 @@ pub fn loadShape(a: std.mem.Allocator, d: *const cuda.Driver, store: anytype, pr
     const own = try Experts.init(count, world, rank);
     if (dims == 0 or dims % 32 != 0 or count == 0) return error.UnexpectedTensor;
     // a draft head's fused BF16 experts become block-FP8 at load (cuda_bf16_experts_load.zig)
-    if (bf16_fused.present(store, prefix)) return bf16_fused.load(a, d, store, prefix, world, dims, full_width, count);
+    if (comptime @typeInfo(@TypeOf(store)).pointer.child == wt.Store) {
+        if (bf16_fused.present(store, prefix)) return bf16_fused.load(a, d, store, prefix, world, dims, full_width, count);
+    }
     // F8_E4M3 weights load in their own loop; U8 (NVFP4) goes on to the threaded or one-expert paths below
     if (try formatOf(store, prefix) == .fp8g) return fp8.load(a, d, store, prefix, world, dims, full_width, count);
     // one GPU and the weight store: packed on threads (cuda_modelopt_threads.zig); other readers or 1 thread: this loop
@@ -181,4 +183,8 @@ pub fn packedBytes(n: usize, k: usize, parts: usize) !usize {
 test "expert packed extents reject overflow before device allocation" {
     try std.testing.expectEqual(ex.bytes(1, 320, 2560, 2), try packedBytes(320, 2560, 2));
     try std.testing.expectError(error.UnexpectedTensor, packedBytes(std.math.maxInt(usize), std.math.maxInt(usize), 2));
+}
+
+test {
+    _ = bf16_fused;
 }
