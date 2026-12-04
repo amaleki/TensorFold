@@ -136,9 +136,11 @@ pub fn Ops(comptime Tri: type) type {
             if (seq.fed != at or d.len != at or d.drafted != 0 or d.pending != 0) return error.PositionMismatch;
             d.media = if (seq.media) |*m| m.view() else null;
             const last = stop == ids.len;
-            try o.forwardMain(seq, ids[at..stop], .{ .logits = if (last) .last else .none, .streams = d.streams.ptr, .prompt = true, .marks = marks });
+            // a drafter outside reads its taps: the head drafts nothing, keeps no prompt rows and reads no streams
+            const outside = @import("cuda_batch_taps.zig").on();
+            try o.forwardMain(seq, ids[at..stop], .{ .logits = if (last) .last else .none, .streams = if (outside) 0 else d.streams.ptr, .prompt = true, .marks = marks });
             const head_to = @min(stop, ids.len - 1);
-            if (head_to > at) try o.forwardPrefill(d, ids[at + 1 .. head_to + 1], d.streams.ptr);
+            if (outside) d.len = head_to else if (head_to > at) try o.forwardPrefill(d, ids[at + 1 .. head_to + 1], d.streams.ptr);
             if (last) d.prompt_last = d.streams.ptr + (stop - 1 - at) * wide * 2;
         }
 

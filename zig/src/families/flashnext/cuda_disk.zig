@@ -98,9 +98,9 @@ pub fn View(comptime F: type) type {
             return st.head == (c.head != null) and st.rank_id == 0 and st.heads.eql(.full);
         }
 
-        /// What else the states depend on: whether the MTP head's rows are part of them.
+        /// What else the states depend on: whether the MTP head's rows are in them (2: unfilled, a drafter outside).
         pub fn facts(c: *const Target) [1]u64 {
-            return .{@intFromBool(c.head != null)};
+            return .{if (c.head == null) 0 else if (@import("cuda_batch_taps.zig").on()) 2 else 1};
         }
 
         /// The native key extends with policyOf under this domain (native/cuda_disk.zig keptKey).
