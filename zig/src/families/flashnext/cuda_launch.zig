@@ -333,6 +333,11 @@ pub const Tri = struct {
         return g.attnFused(t.s, q, kc, vc, pos, out, ids, nk, sparse, rows, h, pg);
     }
 
+    pub fn attnFusedFrom(t: Tri, q: u64, kc: u64, vc: u64, pos: u64, out: u64, ids: u64, nk: u64, sparse: u64, h: Heads, r0: usize, n: usize, pair: bool) !void {
+        const g = t.glue("_chunks") orelse return error.NoGlue;
+        return g.attnFusedFrom(t.s, q, kc, vc, pos, out, ids, nk, sparse, h, r0, n, pair);
+    }
+
     /// Whether every launch that reads or writes the caches is ours, so a stream's caches may be paged.
     pub fn pagesOwned(t: Tri) bool {
         return t.glue("_attn_prep") != null and t.glue("_pool") != null and t.glue("_scores") != null and t.glue("_chunks") != null;

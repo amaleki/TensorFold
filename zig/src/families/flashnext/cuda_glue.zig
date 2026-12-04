@@ -66,6 +66,8 @@ const Fns = struct {
     chunks_ahead: cuda.Function,
     chunks_one: cuda.Function,
     fused: cuda.Function,
+    fused_from: cuda.Function,
+    fused_pair: cuda.Function,
     merge: cuda.Function,
     /// The cache entries through a page table (TF_FLASHNEXT_KV_PAGES).
     prep_paged: cuda.Function,
@@ -163,6 +165,8 @@ pub const Glue = struct {
             .chunks_ahead = try g.attn.function("fn_attn_chunks_ahead"),
             .chunks_one = try g.attn.function("fn_attn_chunks_one"),
             .fused = try g.attn.function("fn_attn_fused"),
+            .fused_from = try g.attn.function("fn_attn_fused_from"),
+            .fused_pair = try g.attn.function("fn_attn_fused_pair"),
             .merge = try g.attn.function("fn_attn_merge"),
             .prep_paged = try g.attn.function("fn_attn_prep_paged"),
             .prep_media_paged = try g.attn.function("fn_attn_prep_media_paged"),
@@ -181,7 +185,7 @@ pub const Glue = struct {
         try g.f.chunks.allowDynamicShared(chunkSmem(1));
         try g.f.chunks_ahead.allowDynamicShared(chunkSmem(2));
         try g.f.chunks_one.allowDynamicShared(oneSmem());
-        try g.f.fused.allowDynamicShared(oneSmem());
+        for ([_]cuda.Function{ g.f.fused, g.f.fused_from, g.f.fused_pair }) |f| try f.allowDynamicShared(oneSmem());
         try g.f.chunks_ahead_paged.allowDynamicShared(chunkSmem(2));
         try g.f.chunks_lanes.allowDynamicShared(chunkSmem(2));
         try g.f.chunks_one_paged.allowDynamicShared(oneSmem());
@@ -282,6 +286,16 @@ pub const Glue = struct {
         ints(&a, &.{ wt.index_idw, 1 });
         if (pg.pt != 0) a.add(pg);
         try go(if (pg.pt != 0) g.f.fused_paged else g.f.fused, s, .{ rows, kv, 1 }, 128, oneSmem(), &a);
+    }
+
+    /// attnFused from row `r0` of the pass's group: `n` programs, a row each or (`pair`) two dense rows each.
+    pub fn attnFusedFrom(g: *const Glue, s: cuda.Stream, q: u64, kc: u64, vc: u64, pos: u64, out: u64, ids: u64, nk: u64, sparse: u64, h: Heads, r0: usize, n: usize, pair: bool) !void {
+        var a: cuda.Args = .{};
+        ptrs(&a, &.{ q, kc, vc, pos, out, ids, nk, sparse });
+        ints(&a, &.{ h.q, h.kv, h.q / h.kv, 512 });
+        a.add(@as(f32, 0.0625));
+        ints(&a, &.{ wt.index_idw, 1, r0 });
+        try go(if (pair) g.f.fused_pair else g.f.fused_from, s, .{ n, h.kv, 1 }, 128, oneSmem(), &a);
     }
 
     pub fn attnMerge(g: *const Glue, s: cuda.Stream, po: u64, pm: u64, pl: u64, pos: u64, out: u64, nk: u64, sparse: u64, rows: usize, h: Heads, qsa: bool) !void {

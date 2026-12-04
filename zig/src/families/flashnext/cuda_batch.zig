@@ -431,7 +431,7 @@ pub fn Pass(comptime Tri: type) type {
                         try self.tri.attnMerge(s.po, s.pm, s.pl, pos, at.ao + r0 * qr, s.qnk, s.qspr, m, h, true);
                     }
                 }
-                if (fused) try self.tri.attnFused(at.q + g0 * qr, kc, vc, at.pos + (g0 / att_rows) * 16, at.ao + g0 * qr, s.qids, s.qnk, s.qspr, gm, h, pg);
+                if (fused) try @import("cuda_attn_pairs.zig").fused(self.tri, at.q + g0 * qr, kc, vc, at.pos + (g0 / att_rows) * 16, at.ao + g0 * qr, s.qids, s.qnk, s.qspr, self.pos0 + g0, gm, h, pg);
             }
         }
 

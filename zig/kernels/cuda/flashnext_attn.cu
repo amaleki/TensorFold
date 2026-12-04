@@ -241,13 +241,14 @@ extern "C" __global__ void __launch_bounds__(256) fn_qsa_scores(const __nv_bfloa
 }
 
 // A row, KV head and chunk: stage its key addresses once a tile, then retain the online softmax and partials.
-template <int NB, bool ONE = false, bool FUSE = false, bool PAGED = false>
+// PAIR: rows R0 + 2x and the next (dense, the first at an even position) on one tile's 16 query rows; each row's sums.
+template <int NB, bool ONE = false, bool FUSE = false, bool PAGED = false, bool PAIR = false>
 __device__ __forceinline__ void attn_chunks(const __nv_bfloat16* __restrict__ Q, const __nv_bfloat16* __restrict__ KC,
                                             const __nv_bfloat16* __restrict__ VC, const int* __restrict__ POS0,
                                             float* __restrict__ PO, float* __restrict__ PM, float* __restrict__ PL,
                                             const int* __restrict__ IDS, const int* __restrict__ NKR, const int* __restrict__ SPR,
                                             int H, int HK, int G, int CH, int NCH, float SCALE, int IDW, int QSA,
-                                            Pg pg = {}) {
+                                            Pg pg = {}, int R0 = 0) {
     extern __shared__ __align__(16) unsigned char smem_raw[];
     typedef __nv_bfloat16 Row[HD + 8];
     Row* qs = reinterpret_cast<Row*>(smem_raw);                  // [QR] the row's query heads
@@ -257,21 +258,24 @@ __device__ __forceinline__ void attn_chunks(const __nv_bfloat16* __restrict__ Q,
     __shared__ float red_m[4][QR], red_l[4][QR];
     __shared__ int key_ids[NB][TK];
     __shared__ long long key_at[PAGED ? NB : 1][PAGED ? TK : 1];
-    const int r = blockIdx.x, hk = blockIdx.y, c = blockIdx.z;
+    const int r = R0 + (PAIR ? 2 : 1) * blockIdx.x, hk = blockIdx.y, c = blockIdx.z;
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, g = lane >> 2, t = lane & 3;
     int n = POS0[0] + r + 1;
     bool sparse = false;
-    if (QSA) {
+    if (QSA && !PAIR) {
         sparse = SPR[r] != 0;
         if (sparse) n = NKR[r];
     }
+    const int n_first = n;  // PAIR: the first row's keys; the tiles run to the second row's, one more
+    if constexpr (PAIR) n += 1;
     // FUSE: one program a row takes every chunk in order and merges them as fn_attn_merge does (no partials)
     const int c_end = FUSE ? (n + CH - 1) / CH : c + 1;
     if (c * CH >= n) return;
     int start = c * CH;
     for (int e = threadIdx.x; e < QR * HD / 8; e += blockDim.x) {
         const int i = e / (HD / 8), v = e % (HD / 8);
-        qmm_frag::cp16z(&qs[i][8 * v], Q + (static_cast<long long>(r) * H + hk * G + min(i, G - 1)) * HD + 8 * v, i < G);
+        if constexpr (PAIR) qmm_frag::cp16z(&qs[i][8 * v], Q + (static_cast<long long>(r + i / (QR / 2)) * H + hk * G + i % (QR / 2)) * HD + 8 * v, true);
+        else qmm_frag::cp16z(&qs[i][8 * v], Q + (static_cast<long long>(r) * H + hk * G + min(i, G - 1)) * HD + 8 * v, i < G);
     }
     // a tile's key ids, then its keys and values staged as two cp.async groups
     auto load = [&](int t0, int buf) {
@@ -354,7 +358,8 @@ __device__ __forceinline__ void attn_chunks(const __nv_bfloat16* __restrict__ Q,
         for (int jt = 0; jt < JT; ++jt)
 #pragma unroll
             for (int e = 0; e < 4; ++e) {
-                const bool valid = keys[warp * 8 * JT + jt * 8 + 2 * t + (e & 1)] >= 0;
+                const int key = keys[warp * 8 * JT + jt * 8 + 2 * t + (e & 1)];
+                const bool valid = key >= 0 && (!PAIR || (e >> 1) == 1 || key < n_first);
                 s[jt][e] = valid ? __fmul_rn(s[jt][e], SCALE) : -INFINITY;
                 tile_m[e >> 1] = fmaxf(tile_m[e >> 1], s[jt][e]);
             }
@@ -453,8 +458,8 @@ __device__ __forceinline__ void attn_chunks(const __nv_bfloat16* __restrict__ Q,
 #pragma unroll
         for (int h = 0; h < 2; ++h) {
             const int i = g + 8 * h;
-            if (i >= G) continue;
-            const long long row = (static_cast<long long>(r) * H + hk * G + i) * HD;
+            if (!PAIR && i >= G) continue;
+            const long long row = PAIR ? (static_cast<long long>(r + h) * H + hk * G + g) * HD : (static_cast<long long>(r) * H + hk * G + i) * HD;
 #pragma unroll
             for (int q = 0; q < 8; ++q)
 #pragma unroll
@@ -582,3 +587,4 @@ extern "C" __global__ void __launch_bounds__(256)
 }
 
 #include "flashnext_attn_lanes.cuh"
+#include "flashnext_attn_pair.cuh"

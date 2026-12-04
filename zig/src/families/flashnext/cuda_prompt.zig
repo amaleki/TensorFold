@@ -594,4 +594,5 @@ test {
     _ = @import("cuda_sequence_completion_test.zig");
     _ = chunks;
     _ = sizes;
+    _ = @import("cuda_attn_pairs.zig");
 }
