@@ -7,6 +7,7 @@ const ex = cuda.experts.Nvfp4Experts;
 const slice = core.nvfp4_slice;
 const threads = @import("cuda_modelopt_threads.zig");
 const fp8 = @import("cuda_fp8_experts_load.zig");
+const bf16_fused = @import("cuda_bf16_experts_load.zig");
 
 pub const Cut = struct {
     from: usize,
@@ -84,6 +85,8 @@ pub fn loadShape(a: std.mem.Allocator, d: *const cuda.Driver, store: anytype, pr
     const cut = try Cut.init(full_width, 1, 0); // every expert whole: --tp splits experts, not their channels
     const own = try Experts.init(count, world, rank);
     if (dims == 0 or dims % 32 != 0 or count == 0) return error.UnexpectedTensor;
+    // a draft head's fused BF16 experts become block-FP8 at load (cuda_bf16_experts_load.zig)
+    if (bf16_fused.present(store, prefix)) return bf16_fused.load(a, d, store, prefix, world, dims, full_width, count);
     // F8_E4M3 weights load in their own loop; U8 (NVFP4) goes on to the threaded or one-expert paths below
     if (try formatOf(store, prefix) == .fp8g) return fp8.load(a, d, store, prefix, world, dims, full_width, count);
     // one GPU and the weight store: packed on threads (cuda_modelopt_threads.zig); other readers or 1 thread: this loop
