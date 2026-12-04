@@ -17,6 +17,8 @@ pub const Cuda = struct {
     flashnext_ids: ?[]const u8,
     flashnext_count: []const u8,
     flashnext_fixtures: ?[]const u8,
+    /// -Dflashnext-shape=a3b: the Flash Next kernels take Qwen4-35B-A3B's DeltaNet heads (set by build.zig).
+    flashnext_a3b: bool = false,
 };
 
 /// The CUDA options for every target: a script that passes them where no CUDA step runs is not refused.

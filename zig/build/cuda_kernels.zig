@@ -46,6 +46,14 @@ pub fn nativeFp(gpa: std.mem.Allocator, k: Kernel, on: bool) Kernel {
     return out;
 }
 
+/// `k` as -Dflashnext-shape=a3b builds it: Flash Next's units take Qwen4-35B-A3B's 32 value heads, 8 column slices and 256 low-rank columns.
+pub fn flashnextShape(gpa: std.mem.Allocator, k: Kernel, a3b: bool) Kernel {
+    if (!a3b or !std.mem.startsWith(u8, k.name, "flashnext_")) return k;
+    var out = k;
+    out.flags = std.mem.concat(gpa, []const u8, &.{ k.flags, &.{ "-DTF_FLASHNEXT_NV=32", "-DTF_FLASHNEXT_NC=8", "-DTF_FLASHNEXT_LOWG=4" } }) catch @panic("OOM");
+    return out;
+}
+
 /// Whether `sms` leaves at least one of `ks` a real image: every target below every kernel's min_sm embeds nothing.
 pub fn anyImage(ks: []const Kernel, sms: []const u8) bool {
     var it = std.mem.tokenizeScalar(u8, sms, ',');

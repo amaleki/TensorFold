@@ -51,7 +51,7 @@ pub const pocket_stride: usize = 128;
 pub const fused_rows: usize = 1024;
 /// Lanes one attention launch takes at once (fn_lanes MAX); the table: [lane][4] cache addresses, ints, row lanes.
 pub const attn_lanes: usize = 32;
-pub const lanes_ptrs: usize = (wt.layers_n / 4) * attn_lanes * 4 * 8;
+pub const lanes_ptrs: usize = wt.attn_n * attn_lanes * 4 * 8;
 pub const lanes_bytes: usize = lanes_ptrs + (4 * attn_lanes + att_rows) * 4;
 /// Rows a pass holds at most unless asked for more.
 pub const default_chunk: usize = 3072;

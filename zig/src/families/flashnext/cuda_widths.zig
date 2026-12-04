@@ -59,7 +59,7 @@ pub fn mtp(main: Widths, shared_rows: usize) ?Widths {
 
 /// Whether a captured kernel set can serve the shape: its `_topk_rows` is built for the default only.
 pub fn capturedServes(w: Widths) bool {
-    return w.isDefault();
+    return w.isDefault() and @import("cuda_shape.zig").kind == .flash_next;
 }
 
 test "the default shape is the constants' and a top-5 checkpoint selects a 1280-wide shared expert" {

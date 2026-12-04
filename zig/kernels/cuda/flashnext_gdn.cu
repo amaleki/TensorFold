@@ -5,7 +5,12 @@
 #include "common/reduce.cuh"
 #include "common/act.cuh"
 
-constexpr int NK = 16, NV = 48, DK = 128, DV = 128, TAPS = 4;
+// One build holds one checkpoint shape (-Dflashnext-shape): Flash Next's 48 value heads, 10 column slices and 320
+// low-rank columns, or Qwen4-35B-A3B's 32, 8 and 256.
+#ifndef TF_FLASHNEXT_NV
+#define TF_FLASHNEXT_NV 48
+#endif
+constexpr int NK = 16, NV = TF_FLASHNEXT_NV, DK = 128, DV = 128, TAPS = 4;
 
 static __device__ __forceinline__ float bf(float x) { return __bfloat162float(__float2bfloat16_rn(x)); }
 

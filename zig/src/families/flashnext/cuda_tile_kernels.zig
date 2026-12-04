@@ -1,5 +1,6 @@
 //! The prompt tiles' modules (flashnext_fact, _hcf, _hcn and _fexp): their instances' names, shared bytes and loading.
 const cuda = @import("cuda");
+const wt = @import("cuda_prompt_wt.zig");
 
 /// Prompt rows on qmm.cu's arithmetic (flashnext_fact.cu): 64 x 128 tiles, two groups a stage, the lane tile's bits.
 pub const cubin_fact: [:0]const u8 = "_ZN4fact11fact_kernelILi64ELi128ELi2ELi4ELi3ELi2ELb0ELi2ELb0ELb1ELb0EEEvPK13__nv_bfloat16PKfPKjS3_S3_PvPfiiiiiii";
@@ -26,9 +27,9 @@ pub fn hcnDownSmem(mt: usize) u32 {
     return @intCast(3 * 16 * mt * 128 + 16 * mt * 8 * 4);
 }
 
-/// hcn::UpShape's shared bytes at K = 320: the act rows (later the terms), the streams' columns and the rows' scales.
+/// hcn::UpShape's shared bytes at K = low: the act rows (later the terms), the streams' columns and the rows' scales.
 pub fn hcnUpSmem(mt: usize) u32 {
-    return @intCast(16 * mt * (640 + 256 + 16));
+    return @intCast(16 * mt * (@max(2 * wt.low, 640) + 256 + 16));
 }
 
 pub const TileKernels = struct {

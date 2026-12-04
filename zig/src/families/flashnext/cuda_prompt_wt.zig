@@ -7,28 +7,31 @@ const hc = @import("cuda_hc.zig");
 const qmm = @import("cuda_qmm.zig");
 const gdn = @import("cuda_gdn.zig");
 
-pub const layers_n: usize = 48;
-pub const linear_n: usize = 36;
-pub const attn_n: usize = 12;
-pub const dims: usize = 2560;
+const shape = @import("cuda_shape.zig").shape;
+
+pub const layers_n: usize = shape.layers;
+pub const linear_n: usize = layers_n - attn_n;
+pub const attn_n: usize = layers_n / 4;
+pub const dims: usize = shape.dims;
 pub const streams: usize = 4;
 pub const wide: usize = streams * dims;
-pub const low: usize = 320;
+pub const low: usize = shape.low;
 pub const eps: f32 = 1e-6;
 pub const vocab: usize = 248320;
-pub const experts_n: usize = 512;
-pub const slots: usize = 11;
-pub const moe_w: usize = 640;
+pub const experts_n: usize = shape.experts;
+pub const slots: usize = shape.top_k + 1;
+pub const moe_w: usize = shape.moe_w;
 pub const block_bytes: usize = 160 * 4;
 pub const tile: usize = 16;
-pub const q_heads: usize = 24;
+pub const q_heads: usize = shape.q_heads;
 pub const kv_heads: usize = 2;
 pub const head_dim: usize = 256;
 pub const index_heads: usize = 4;
 pub const index_dim: usize = 128;
 pub const half: usize = 32;
-pub const proj_n: usize = 13952;
-pub const out_k: usize = 6144;
+/// An attention projection row: q and gate of every query head, k and v of the KV heads, the indexer's 5 x 128.
+pub const proj_n: usize = (2 * q_heads + 2 * kv_heads) * head_dim + index_heads * index_dim + index_dim;
+pub const out_k: usize = q_heads * head_dim;
 /// Chunks of 512 keys a row's attention reads at most: 2,048 selected keys plus a tail, or 2,051 dense keys.
 pub const nch: usize = 5;
 pub const dense_nch: usize = 3;
@@ -40,7 +43,7 @@ pub const index_idw: usize = index_top * index_ratio + index_ratio;
 /// Keys a dense row reads at most before selection starts: (top + 1) x ratio - 1.
 pub const dense_keys: usize = (index_top + 1) * index_ratio - 1;
 /// The model's window (config max_position_embeddings).
-pub const window: usize = 262144;
+pub const window: usize = shape.window;
 pub const ple_layer: usize = 1;
 pub const inj_stride: usize = 16;
 pub const wts_stride: usize = 48;

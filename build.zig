@@ -97,6 +97,11 @@ pub fn build(b: *std.Build) void {
     const slide_test_hooks = b.option(bool, "slide-test-hooks", "Living Weights test hooks, such as TF_SLIDE_FORGET_FAIL (never in a release)") orelse false;
     if (slide_test_hooks and release_version != null) @panic("-Dslide-test-hooks is for test builds: a -Dversion release never carries it");
     build_options.addOption(bool, "slide_test_hooks", slide_test_hooks);
+    // The Flash Next CUDA engine holds one checkpoint shape a build (families/flashnext/cuda_shape.zig).
+    const flashnext_shape = b.option([]const u8, "flashnext-shape", "Flash Next CUDA shape: flashnext (default) or a3b (Qwen4-35B-A3B)") orelse "flashnext";
+    const flashnext_a3b = std.mem.eql(u8, flashnext_shape, "a3b");
+    if (!flashnext_a3b and !std.mem.eql(u8, flashnext_shape, "flashnext")) @panic("-Dflashnext-shape takes flashnext or a3b");
+    build_options.addOption(bool, "flashnext_a3b", flashnext_a3b);
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "debug, safe, fast or small (default fast)") orelse .fast;
     // Nemotron's draft vocabulary (zig/src/families/nemotron/draft_ids.txt), for every backend
     const ids_files = b.addWriteFiles();
@@ -220,7 +225,8 @@ pub fn build(b: *std.Build) void {
     const dashboard = b.createModule(.{ .root_source_file = b.path("zig/src/server/dashboard_test.zig"), .target = target, .optimize = optimize, .link_libc = true });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = dashboard })).step);
     // the backend options are declared for every target, so one build script may pass the same flags on every OS
-    const cuda_options = @import("zig/build/options.zig").cuda(b);
+    var cuda_options = @import("zig/build/options.zig").cuda(b);
+    cuda_options.flashnext_a3b = flashnext_a3b;
     // their selftests read checkpoints through mmap, which Windows lacks
     if (target.result.os.tag != .windows) {
         @import("zig/build/h3_image_decoder_cuda.zig").steps(b, target, optimize, cuda_options, test_step);
