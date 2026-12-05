@@ -1,0 +1,36 @@
+=== e41901f6 binary, 2026-12-05 06:48:05
+
+##### rec (06:48:07, MemAvailable 103 GiB)
+[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 25.96 GiB; 8 streams at once, 3.67 GiB each at a 131072-token window, of 63.9 GiB left after a 12.3 GiB reserve; prompts in passes of up to 8192 rows, no prompt cache; own glue kernels
+suite rec pass 1: mean 123.7 weighted 96.5 tok/s over 16/16 prompts; CODE 163.6, MATH 177.9, PROSE 80.1, STRUCTURED 91.1, NARRATIVE 75.1, JSON 191.1, CHAT 104.4, TOOL 106.6
+suite rec pass 2: mean 123.5 weighted 96.6 tok/s over 16/16 prompts; CODE 168.2, MATH 173.5, PROSE 79.9, STRUCTURED 91.4, NARRATIVE 75.4, JSON 190.0, CHAT 104.2, TOOL 105.3
+users rec 1: aggregate 77.2 tok/s (runs [77.2, 75.5, 79.6]), per stream 78.1
+users rec 2: aggregate 117.7 tok/s (runs [117.7, 117.6, 120.6]), per stream 60.8
+users rec 4: aggregate 159.5 tok/s (runs [159.5, 153.4, 163.6]), per stream 44.4
+users rec 8: aggregate 218.7 tok/s (runs [218.7, 212.9, 219.9]), per stream 29.1
+arith easy rec: 274/400 correct in 118s, 14203 tokens, 120 tok/s end to end
+arith hard rec: 200/200 correct in 118s, 18645 tokens, 159 tok/s end to end
+MemAvailable 74 GiB
+
+##### exact (06:57:52, MemAvailable 103 GiB)
+[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 29.13 GiB; 8 streams at once, 3.95 GiB each at a 131072-token window, of 60.6 GiB left after a 12.3 GiB reserve; prompts in passes of up to 16384 rows, no prompt cache; own glue kernels
+suite exact pass 1: mean 117.8 weighted 90.3 tok/s over 16/16 prompts; CODE 161.7, MATH 163.7, PROSE 75.9, STRUCTURED 83.2, NARRATIVE 70.1, JSON 180.6, CHAT 91.4, TOOL 115.6
+users exact 1: aggregate 66.9 tok/s (runs [66.9, 63.3, 70.3]), per stream 67.6
+users exact 2: aggregate 101.5 tok/s (runs [105.9, 101.5, 96.7]), per stream 54.5
+users exact 4: aggregate 152.6 tok/s (runs [146.2, 155.4, 152.6]), per stream 41.8
+users exact 8: aggregate 199.3 tok/s (runs [205.5, 199.3, 191.8]), per stream 27.6
+arith easy exact: 215/400 correct in 115s, 11318 tokens, 99 tok/s end to end
+arith hard exact: 200/200 correct in 122s, 17918 tokens, 147 tok/s end to end
+MemAvailable 70 GiB
+arith easy paired on 400 items: rec 274/400, exact 215/400; only rec right 94, only exact right 35, exact McNemar p = 0.000
+arith hard paired on 200 items: rec 200/200, exact 200/200; only rec right 0, only exact right 0, exact McNemar p = 1.000
+
+##### rec+graph (07:06:41, MemAvailable 103 GiB)
+[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 25.96 GiB; 8 streams at once, 3.67 GiB each at a 131072-token window, of 63.9 GiB left after a 12.3 GiB reserve; prompts in passes of up to 8192 rows, no prompt cache; own glue kernels
+suite rec+graph pass 1: mean 123.6 weighted 96.2 tok/s over 16/16 prompts; CODE 158.5, MATH 179.2, PROSE 80.1, STRUCTURED 90.8, NARRATIVE 75.2, JSON 193.9, CHAT 103.9, TOOL 107.0
+users rec+graph 1: aggregate 77.7 tok/s (runs [77.2, 77.7, 81.2]), per stream 78.5
+users rec+graph 2: aggregate 115.4 tok/s (runs [115.4, 118.6, 108.4]), per stream 60.3
+users rec+graph 4: aggregate 172.6 tok/s (runs [171.8, 172.6, 174.3]), per stream 45.8
+users rec+graph 8: aggregate 217.8 tok/s (runs [210.4, 217.8, 223.9]), per stream 29.7
+MemAvailable 74 GiB
+=== done 07:11:10

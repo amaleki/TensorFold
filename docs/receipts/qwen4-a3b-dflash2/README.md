@@ -44,6 +44,55 @@ Limits of the image check: PNG only (the container had no `libturbojpeg` or `lib
 not exercised), flat-colour generated pictures only, and one speed figure: a 360-token reply about an image took
 5.64 s end to end (63.8 tok/s including the image and prompt passes).
 
+## Another repository's tests (2026-12-05)
+
+[`tonyd2wild/Qwen4-35B-A3B-DGX-Spark`](https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark) publishes TensorFold
+results for this model on one DGX Spark in two profiles (lossless, and "fast" with MXFP8 dense weights), with a
+16-prompt suite, a multi-user test and an arithmetic probe. The same tests were run on the `e41901f6` binary, with the
+switches unset and with the recommended switches. Their columns are their published figures from their machine, not
+re-measured here.
+
+16-prompt suite (their `tensorfold/prompts/suite.json`, greedy, thinking off, one stream, first pass, tok/s):
+
+| | This branch, switches unset | This branch, recommended | Theirs, lossless | Theirs, fast |
+|---|---|---|---|---|
+| Mean of the per-prompt rates | 117.8 | 123.7 | 96.7 | 109.6 |
+| Weighted (all tokens / all decode seconds) | 90.3 | 96.5 | 74.4 | 87.6 |
+| Code | 161.7 | 163.6 | 128.3 | 150.4 |
+| Maths | 163.7 | 177.9 | 143.7 | 162.7 |
+| JSON | 180.6 | 191.1 | 157.2 | 164.0 |
+| Prose | 75.9 | 80.1 | 58.9 | |
+
+Users at once (one 512-token essay each, temperature 0.7, top_p 0.8, top_k 20, thinking off, median of three runs,
+aggregate tok/s):
+
+| Users | This branch, switches unset | This branch, recommended | Theirs, lossless | Theirs, fast |
+|---|---|---|---|---|
+| 1 | 66.9 | 77.2 | 57.0 | 67.1 |
+| 2 | 101.5 | 117.7 | 89.4 | 100.2 |
+| 4 | 152.6 | 159.5 | 138.9 | 156.2 |
+| 8 | 199.3 | 218.7 | 188.1 | 212.5 |
+
+Arithmetic (their items and seeds, greedy):
+
+| Test | Switches unset | Recommended |
+|---|---|---|
+| 400 items `a * b + c - d`, thinking off, 64 tokens | 215 | 274 |
+| 200 items `a * b + c` (3-digit a and b), thinking on | 200 | 200 |
+
+On the 400 items the two runs disagree on 129 (94 right only with the switches, 35 only without; exact McNemar
+p < 0.001). Re-quantized weights are not expected to improve arithmetic, and the switched run wrote more tokens an
+answer (35.5 against 28.3), so this is read as "the switches change answers on this probe and show no loss", not as a
+gain. Their fast profile lost on the same probe (210 against 237).
+
+How this run differs from theirs: their suite runner is not published, so the clients here
+([`tsuite.py`](other-suite/tsuite.py), [`tusers.py`](other-suite/tusers.py), [`tarith.py`](other-suite/tarith.py)) follow
+their description, with a 1,024-token reply limit where theirs is not stated; context 131,072 with eight streams and no
+prompt cache (theirs 262,144); checkpoint `local-inference-lab/Qwen4-35B-A3B-NVFP4` in both columns (theirs
+`RadixArk/Qwen4-35B-A3B-NVFP4`); "switches unset" still sets `TF_FLASHNEXT_TABLE_WARM=1`, as their lossless profile
+does. A third run added `TF_DFLASH_GRAPH=1 TF_Q35_DFLASH_ABSORB_BATCH=1` to the recommended switches: suite mean 123.6,
+users 77.7 / 115.4 / 172.6 / 217.8. The log is [`other-suite/checks.txt`](other-suite/checks.txt).
+
 ## A defect these receipts found, fixed in `e41901f6`
 
 At `7815c4ef` the recommended switches broke the drafted-equals-plain contract: `perf_receipt.py --check-draft` and
