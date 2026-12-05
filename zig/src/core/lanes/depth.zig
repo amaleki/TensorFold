@@ -274,6 +274,12 @@ pub const Rule = struct {
         else
             try r.depth(who.*);
         if (who.forced) return 0;
+        // TF_DRAFT_DEPTH_MIN=N (a measuring switch): at least N drafts a round, the rule's own estimates still kept
+        if (!who.finished) if (std.c.getenv("TF_DRAFT_DEPTH_MIN")) |text| {
+            const least = std.fmt.parseInt(i64, std.mem.span(text), 10) catch 0;
+            const most = @min(@as(i64, r.most_drafts), @max(1, who.draft_room - 1));
+            if (@min(most, least) > d) return @min(most, least);
+        };
         if (d != 0 and probe.copy(probe.ptr, who)) return @intFromBool(!r.k.copy_first);
         return d;
     }
