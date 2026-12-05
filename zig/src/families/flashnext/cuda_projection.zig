@@ -33,6 +33,14 @@ pub fn dense(gpa: std.mem.Allocator, driver: *const cuda.Driver, t: core.safeten
 /// checkpoint ships), read by the MXFP8 qmmf kernels at a little over half the bytes; the numerics change.
 pub const Role = enum { body, head };
 
+/// TF_FLASHNEXT_HEAD_FULL_MXFP8=1: beside the BF16 lm_head the two-stage head needs (cuda_head2.zig), an MXFP8 copy that
+/// scores the passes needing whole rows (sampled draws, masks): greedy rows keep the exact two-stage head, the others read
+/// half the bytes. About 0.5 GiB more on the device; whole-row scores are then the MXFP8 copy's, not the BF16 head's.
+pub fn headFullMx() bool {
+    const v = std.c.getenv("TF_FLASHNEXT_HEAD_FULL_MXFP8") orelse return false;
+    return std.mem.eql(u8, std.mem.span(v), "1");
+}
+
 pub fn requantize(role: Role) !bool {
     const v = std.mem.span(std.c.getenv("TF_FLASHNEXT_DENSE_MXFP8") orelse return false);
     if (std.mem.eql(u8, v, "0")) return false;
@@ -67,7 +75,7 @@ fn mxRows(bytes: []const u8, codes: []u8, scales: []u8, k: usize, from: usize, t
 }
 
 /// A BF16 [n, k] projection re-quantized to MXFP8 on the host (rows split across threads), then packed as `mxfp8` packs one.
-fn denseMx(gpa: std.mem.Allocator, driver: *const cuda.Driver, t: core.safetensors.Tensor) !Projection {
+pub fn denseMx(gpa: std.mem.Allocator, driver: *const cuda.Driver, t: core.safetensors.Tensor) !Projection {
     const n = t.dim(0);
     const k = t.dim(1);
     const codes = try gpa.alloc(u8, n * k);

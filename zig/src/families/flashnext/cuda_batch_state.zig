@@ -577,6 +577,8 @@ pub const Model = struct {
     head: Q4,
     /// The two-stage head beside `head` (cuda_head2.zig), null: off.
     head2: ?*const @import("cuda_head2.zig").Head2 = null,
+    /// TF_FLASHNEXT_HEAD_FULL_MXFP8: whole-row passes read this copy of `head` (the two-stage head keeps `head`), null: none.
+    head_full: ?Q4 = null,
     ngram: *const ple.Ngram,
     /// The engine's own adds to the MoE outputs: a taught folder's pockets (null: none).
     pocket: ?MoeAdd = null,

@@ -87,7 +87,7 @@ fn fast(self: anytype, n: usize) ?*const @import("cuda_head2.zig").Head2 {
 pub fn projectHead(self: anytype, out: u64, n: usize) !void {
     const s = self.s;
     if (self.m.head.n == vocab) {
-        _ = try self.lane(s.mixed, s.xsm, self.m.head, out, s.dummy, n, 1);
+        _ = try self.lane(s.mixed, s.xsm, self.m.head_full orelse self.m.head, out, s.dummy, n, 1);
         return;
     }
     if (self.m.head.n != vocab / 2 or n > s.cap or n > s.head_rows) return error.UnexpectedTensor;
