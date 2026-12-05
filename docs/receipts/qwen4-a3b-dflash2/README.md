@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B + DFlash2 on one DGX Spark: receipts for branch `qwen4-a3b-dflash2`
 
-Measured 2026-12-04 on one DGX Spark (GB10, sm_121, CUDA 13.0), built with
+Measured 2026-12-04 and 2026-12-05 on one DGX Spark (GB10, sm_121, CUDA 13.0), built with
 `-Doptimize=ReleaseFast -Dsm=121 -Dflashnext-shape=a3b`. Drafter `RadixArk/Qwen4-35B-A3B-Dflash2` on every run,
 65,536-token context, prompt cache off. The base of the branch is the DFlash2 fork
 `drowzeys/keys-TF-Qwen4-35B-NVFP4-DFlash2-DGX-Spark` v1.1 (`edc796e3`, upstream `c05d9ff3` plus seven patches).
@@ -26,6 +26,24 @@ Also checked on `e41901f6` with the recommended switches, by a separate client: 
 same request with `"draft": false` on six prompts (prose, code, maths, essay, SQL, chat; 200 tokens), greedy (6 of
 6) and sampled with a fixed seed at temperature 1.0, top_p 0.95, top_k 20 (6 of 6).
 
+## Images, resumed prompts and quality (2026-12-05)
+
+One more run of the `e41901f6` binary with the recommended switches, two streams, a 131,072-token context and an
+8 GiB prompt cache. The clients are small scripts of this branch's author, not project tools; they and the log are in
+[`vision-resume/`](vision-resume/checks.log).
+
+| Check | Result |
+|---|---|
+| `--vision` with the DFlash2 drafter | Loads: model 27.47 GiB against 25.96 GiB without it; 4 images a request by default. |
+| Image prompts ([`vis.py`](vision-resume/vis.py): four generated PNGs, 107 to 1,075 prompt tokens) | 4 of 4 answered correctly. Drafted equals `"draft": false`: greedy 4 of 4, sampled with a fixed seed 4 of 4. |
+| Resumed against fresh ([`resume.py`](vision-resume/resume.py): four conversations, 110 to 11,687 prompt tokens) | The last turn's reply after an earlier turn was served and cached equals the reply of a cold server: 8 of 8 (greedy and seeded sampled). The fresh replies came from a server without `--vision`, the resumed ones from one with it. |
+| Drafted against `"draft": false` on text, `--vision` on, prompt cache on | Greedy 6 of 6, sampled with a fixed seed 6 of 6. |
+| Quality (a private set: tool calls, agent steps, GSM8K, MMLU-Pro; sampled at temperature 1.0) | 20/20, 6/6, 39/40, 55/70. |
+
+Limits of the image check: PNG only (the container had no `libturbojpeg` or `libwebpdecoder`, so JPEG and WebP were
+not exercised), flat-colour generated pictures only, and one speed figure: a 360-token reply about an image took
+5.64 s end to end (63.8 tok/s including the image and prompt passes).
+
 ## A defect these receipts found, fixed in `e41901f6`
 
 At `7815c4ef` the recommended switches broke the drafted-equals-plain contract: `perf_receipt.py --check-draft` and
@@ -39,7 +57,7 @@ known to be sampled whole rows take the copy. No other switch showed a differenc
 - `tensorfold benchmark` (community-v2): the managed run refuses `model_type qwen4_moe`, and the attached run
   still asks for a model ID this build does not list.
 - `tools/exact_restarts.py`: needs a raw-logit recording to select near-tie prompts; none was made. Resumed versus
-  fresh prompts are therefore not checked by a project tool on this branch.
+  fresh prompts are therefore checked only by the separate client above, not on near-tie prompts.
 - Cold prefill at 2k, 8k, 32k and 64k with the project's clients. A separate client measured time to first token
   with the recommended switches at `7815c4ef`: 6.26 s at 32,000 prompt tokens and 19.8 s at 100,000.
 
