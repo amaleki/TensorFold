@@ -31,7 +31,7 @@ pub fn head(self: anytype, logits_host: ?[]u8) !void {
             }
             try self.readoutKeep(self.m.mixer, 0, n, mixer_keep);
             const out = if (self.hooks.logits_out != 0) self.hooks.logits_out else return error.UnexpectedTensor;
-            if (if (logits_host == null) fast(self, n) else null) |h2| try h2.project(self, self.m.head.native.?, out, n, self.hooks.head_k) else try projectHeadAs(self, out, n, self.hooks.head_k != 0);
+            if (if (logits_host == null) fast(self, n) else null) |h2| try h2.project(self, self.m.head.native.?, out, n, self.hooks.head_k) else try projectHeadAs(self, out, n, self.hooks.head_k != @import("cuda_batch_state.zig").head_sampled);
             row0 = 0;
             for (self.lanes) |l| {
                 try self.copy(l.logits, out + row0 * vocab * 2, l.rows * vocab * 2);
@@ -79,18 +79,18 @@ pub fn head(self: anytype, logits_host: ?[]u8) !void {
 fn fast(self: anytype, n: usize) ?*const @import("cuda_head2.zig").Head2 {
     const h2 = self.m.head2 orelse return null;
     const w = self.m.head.native orelse return null;
-    if (self.hooks.head_k == 0 or self.m.collective != null or self.m.head.n != vocab or n > @import("cuda_head2.zig").max_rows) return null;
+    if (self.hooks.head_k == 0 or self.hooks.head_k == @import("cuda_batch_state.zig").head_sampled or self.m.collective != null or self.m.head.n != vocab or n > @import("cuda_head2.zig").max_rows) return null;
     if (w.mode != .bf16 or w.scale != 1.0 or cuda.qmmf.slices(w) != 1 or n >= cuda.qmmf.prompt_rows) return null;
     return h2;
 }
 
 /// Column tiles keep their own reduction order; each gathered row restores global vocabulary order.
 pub fn projectHead(self: anytype, out: u64, n: usize) !void {
-    return projectHeadAs(self, out, n, false);
+    return projectHeadAs(self, out, n, true);
 }
 
-/// `exact`: rows whose argmax must be the two-stage head's (greedy rows, a prompt's last row) skip the MXFP8 copy
-/// of TF_FLASHNEXT_HEAD_FULL_MXFP8, so a greedy reply does not depend on which path a round's rows took.
+/// `exact`: every pass but one of sampled whole rows (Hooks.head_k == head_sampled) keeps the BF16 head, so a greedy
+/// reply is the same drafted or not; only those sampled rows take TF_FLASHNEXT_HEAD_FULL_MXFP8's copy.
 pub fn projectHeadAs(self: anytype, out: u64, n: usize, exact: bool) !void {
     const s = self.s;
     if (self.m.head.n == vocab) {

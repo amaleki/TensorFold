@@ -30,7 +30,8 @@ pub fn windows(e: *Engine, comptime Tri: type, tri: Tri, wins: []const Window, o
     var cap: usize = 0;
     // the pass's head: the widest draw's top_k, or the full head if any window needs whole rows
     var head_k: u8 = wins[0].head_k;
-    for (wins) |w| head_k = if (head_k == 0 or w.head_k == 0) 0 else @max(head_k, w.head_k);
+    const sampled = @import("cuda_batch_state.zig").head_sampled;
+    for (wins) |w| head_k = if (head_k == 0 or w.head_k == 0 or (head_k == sampled) != (w.head_k == sampled)) 0 else @max(head_k, w.head_k);
     for (wins) |w| {
         if (w.ids.len == 0 or w.seq.fed + w.ids.len > w.seq.cap) return error.UnexpectedTensor;
         total += w.ids.len;

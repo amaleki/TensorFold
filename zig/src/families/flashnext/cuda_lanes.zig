@@ -495,10 +495,31 @@ pub fn Namespace(comptime Tri: type) type {
             const env_rows = try @import("sys").environment.read(usize, "TF_FLASHNEXT_WINDOW_ROWS", mtp.round_rows);
             const cap = @min(@min(env_rows, mtp.round_rows), self.engine.chunk);
             try @import("cuda_lanes_verify.zig").windows(self, windows, out, drafted[0..held], row_ids, cap);
-            var at: usize = 0;
-            while (at < plain) : (at += round_streams) {
-                const n = @min(round_streams, plain - at);
-                if (self.ranks) |r| try r.round(Tri, self.tri(), seqs[at..][0..n], ids[at..][0..n], self.logits.ptr) else try self.engine.round(Tri, self.tri(), seqs[at..][0..n], ids[at..][0..n], self.logits.ptr);
+            if (self.ranks) |r| {
+                var at: usize = 0;
+                while (at < plain) : (at += round_streams) {
+                    const n = @min(round_streams, plain - at);
+                    try r.round(Tri, self.tri(), seqs[at..][0..n], ids[at..][0..n], self.logits.ptr);
+                }
+            } else for ([_]u8{ 0, @import("cuda_batch_state.zig").head_sampled }) |head_k| {
+                // sampled whole rows take their own rounds (the head's MXFP8 copy may score them); the rest keep the exact head
+                var gs: [round_streams]*prompt.Seq = undefined;
+                var gi: [round_streams]u32 = undefined;
+                var n: usize = 0;
+                self.engine.round_head_k = head_k;
+                defer self.engine.round_head_k = 0;
+                for (seqs[0..plain], ids[0..plain], at_window[0..plain], 0..) |q, id, wi, i| {
+                    const whole = @import("cuda_lanes_verify.zig").headK(windows[wi]) == @import("cuda_batch_state.zig").head_sampled;
+                    if (whole == (head_k != 0)) {
+                        gs[n] = q;
+                        gi[n] = id;
+                        n += 1;
+                    }
+                    if (n == round_streams or (n > 0 and i + 1 == plain)) {
+                        try self.engine.round(Tri, self.tri(), gs[0..n], gi[0..n], self.logits.ptr);
+                        n = 0;
+                    }
+                }
             }
             for (seqs[0..plain], at_window[0..plain]) |q, wi| out[wi].sampled[0] = try self.tokenAt(q, windows[wi].stream, windows[wi].positions[0], windows[wi].masks);
         }

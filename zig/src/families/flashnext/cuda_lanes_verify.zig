@@ -51,13 +51,13 @@ pub fn windows(self: anytype, wins: []const be.Window, out: []be.Verified, draft
 }
 
 /// The two-stage head's k for a window's draws (cuda_head2.zig): 1 greedy, top_k for a candidates draw when
-/// TF_FLASHNEXT_HEAD2_TOPK=1, else 0 (whole rows).
-fn headK(w: be.Window) u8 {
+/// TF_FLASHNEXT_HEAD2_TOPK=1, else whole rows: head_sampled for an unmasked sampled draw, 0 (the exact head) otherwise.
+pub fn headK(w: be.Window) u8 {
     if (w.masks.len != 0) return 0;
     const sm = w.stream.sampling;
     if (!mtp.isSampled(sm)) return 1;
     if (draw.usable(sm.?) and @import("cuda_head2.zig").topkOn()) return @intCast(sm.?.top_k);
-    return 0;
+    return @import("cuda_batch_state.zig").head_sampled;
 }
 
 test {

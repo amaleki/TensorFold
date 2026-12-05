@@ -135,6 +135,8 @@ pub const Engine = struct {
     pockets: pocket.Pockets = .{},
     /// During a round of taught and untaught streams: its rows' pocket scales (0 on an untaught row); 0: none.
     taught_rows: u64 = 0,
+    /// The next round()'s Hooks.head_k (0: the exact head; head_sampled: every row is a sampled whole row).
+    round_head_k: u8 = 0,
     /// The routing and shared widths config.json selects (cuda_widths.zig); the scratch is sized and laid out by them.
     widths: @import("cuda_widths.zig").Widths = @import("cuda_widths.zig").default,
     pub fn init(gpa: std.mem.Allocator, io: std.Io, driver: *cuda.Driver, stream: *cuda.Stream, model_dir: []const u8) !*Engine {
@@ -496,7 +498,7 @@ pub const Engine = struct {
             .m = if (reads == .none) e.shipped() else e.model(),
             .seq = rows[0].seq,
             .lanes = rows,
-            .hooks = .{ .logits = .all, .logits_out = out },
+            .hooks = .{ .logits = .all, .logits_out = out, .head_k = e.round_head_k },
         };
         const has_media = for (seqs) |q| {
             if (q.media != null) break true;

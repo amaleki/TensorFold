@@ -159,9 +159,13 @@ pub const Hooks = struct {
     marks: [max_marks]Mark = .{ .{}, .{} },
     /// TF_FLASHNEXT_GRAPH_TAIL: a lone verify's copies and row best around the pass, in its graph when it has one.
     tail: ?*const @import("cuda_graph_tail.zig").Tail = null,
-    /// `.all` rows drawn greedily (1) or from a top_k <= 64 (k) take the two-stage head (cuda_head2.zig); 0: the full head.
+    /// `.all` rows drawn greedily (1) or from a top_k <= 64 (k) take the two-stage head (cuda_head2.zig); 0: the full head;
+    /// head_sampled: whole rows that are only sampled from, which may take the head's MXFP8 copy (Model.head_full).
     head_k: u8 = 0,
 };
+
+/// Hooks.head_k for sampled whole rows: no greedy row is in the pass, so TF_FLASHNEXT_HEAD_FULL_MXFP8's copy may score it.
+pub const head_sampled: u8 = 255;
 
 /// Rows a layer's pending-row log holds, and the pending count past which a chain stores its state in place.
 pub const late_rows: usize = 48;
