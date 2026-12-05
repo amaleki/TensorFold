@@ -19,10 +19,33 @@ pub const Micro = struct {
     }
 };
 
-/// Own each plane before the store advances to a possibly different mapped shard.
+/// A BF16 [n, k] part as MXFP8 rows (E4M3 codes, one UE8M0 scale per 32 inputs: cuda_projection.zig's quantGroup), so it
+/// stitches under MXFP8 parts. Rows quantize independently, so a part's rows are the rows a whole re-quantized projection has.
+fn microFromBf16(a: std.mem.Allocator, w: core.safetensors.Tensor) !Micro {
+    if (w.dtype != .bf16 or w.rank != 2 or w.dim(0) == 0 or w.dim(1) == 0 or w.dim(1) % 64 != 0)
+        return error.UnexpectedTensor;
+    const n = w.dim(0);
+    const k = w.dim(1);
+    const count = try std.math.mul(usize, n, k);
+    if (w.bytes.len != try std.math.mul(usize, count, 2)) return error.UnexpectedTensor;
+    const codes = try a.alloc(u8, count);
+    errdefer a.free(codes);
+    const scales = try a.alloc(u8, count / 32);
+    errdefer a.free(scales);
+    var bits: [32]u16 = undefined;
+    for (0..count / 32) |g| {
+        for (&bits, 0..) |*v, i| v.* = std.mem.readInt(u16, w.bytes[(g * 32 + i) * 2 ..][0..2], .little);
+        scales[g] = projection.quantGroup(&bits, codes[g * 32 ..][0..32]);
+    }
+    return .{ .n = n, .k = k, .codes = codes, .scales = scales };
+}
+
+/// Own each plane before the store advances to a possibly different mapped shard. A BF16 part (one a mixed stitched group
+/// keeps unquantized) is re-quantized to MXFP8 here.
 pub fn readMicro(a: std.mem.Allocator, store: anytype, prefix: []const u8) !Micro {
     var buf: [512]u8 = undefined;
     const w = try store.tensor(try std.fmt.bufPrint(&buf, "{s}.weight", .{prefix}));
+    if (w.dtype == .bf16) return microFromBf16(a, w);
     if (w.dtype != .f8_e4m3 or w.rank != 2 or w.dim(0) == 0 or w.dim(1) == 0 or w.dim(1) % 64 != 0)
         return error.UnexpectedTensor;
     const n = w.dim(0);

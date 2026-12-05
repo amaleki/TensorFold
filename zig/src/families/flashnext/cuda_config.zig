@@ -160,8 +160,10 @@ fn modeloptMismatch(text: std.json.ObjectMap, quant: std.json.ObjectMap) ?[]cons
     return null;
 }
 
-/// One loaded projection's parts: all MXFP8/32, or none listed (BF16); null when mixed or another format.
-fn declared(entries: std.json.ObjectMap, layer: usize, prefix: []const u8, parts: []const []const u8) ?enum { mxfp8, bf16 } {
+/// One loaded projection's parts: each MXFP8/32 or unlisted (BF16); null when one is declared in another format. A stitched
+/// group may mix the two (local-inference-lab's Qwen4 NVFP4 keeps in_proj_a, in_proj_b and the indexer BF16 beside MXFP8
+/// q/k/v): the loader re-quantizes the BF16 parts' rows to MXFP8 as TF_FLASHNEXT_DENSE_MXFP8 does a whole projection.
+fn declared(entries: std.json.ObjectMap, layer: usize, prefix: []const u8, parts: []const []const u8) ?enum { mxfp8, bf16, mixed } {
     var listed: usize = 0;
     var buf: [256]u8 = undefined;
     for (parts) |part| {
@@ -170,7 +172,7 @@ fn declared(entries: std.json.ObjectMap, layer: usize, prefix: []const u8, parts
         if (!projection(entries, name, "MXFP8", 32)) return null;
         listed += 1;
     }
-    return if (listed == 0) .bf16 else if (listed == parts.len) .mxfp8 else null;
+    return if (listed == 0) .bf16 else if (listed == parts.len) .mxfp8 else .mixed;
 }
 
 /// The neurons a Living Weights pocket adds to each shared expert: cuda_widths.zig owns the limits and the name.
@@ -529,18 +531,16 @@ test "mixed precision requires every routed, shared and attention declaration an
     try std.testing.expectEqualStrings("quantization_config.kv_cache_quant_algo", modeloptMismatch(text, quant).?);
     try quant.put(a, "kv_cache_quant_algo", .null);
     try std.testing.expect(modeloptMismatch(text, quant) == null);
-    // a projection loaded alone may be BF16 (unlisted); a stitched group may not mix MXFP8 and BF16 parts
+    // a projection loaded alone may be BF16 (unlisted); a stitched group may mix MXFP8 and BF16 (unlisted) parts
     _ = entries.swapRemove("model.language_model.layers.47.self_attn.o_proj");
     _ = entries.swapRemove("model.language_model.layers.3.mlp.shared_expert.up_proj");
     try quant.put(a, "quantized_layers", .{ .object = entries });
     try std.testing.expect(modeloptMismatch(text, quant) == null);
-    _ = entries.swapRemove("model.language_model.layers.47.self_attn.k_proj");
-    try quant.put(a, "quantized_layers", .{ .object = entries });
-    try std.testing.expectEqualStrings("quantization_config.attention_projection", modeloptMismatch(text, quant).?);
-    try addMxfp8(a, &entries, 47, "self_attn", "k_proj");
+    _ = entries.swapRemove("model.language_model.layers.47.self_attn.indexer.index_qk_proj");
     _ = entries.swapRemove("model.language_model.layers.0.linear_attn.in_proj_a");
+    _ = entries.swapRemove("model.language_model.layers.0.linear_attn.in_proj_b");
     try quant.put(a, "quantized_layers", .{ .object = entries });
-    try std.testing.expectEqualStrings("quantization_config.attention_projection", modeloptMismatch(text, quant).?);
+    try std.testing.expect(modeloptMismatch(text, quant) == null);
 }
 
 test "NVIDIA's NVFP4 layout passes: routed experts NVFP4 with plain scales, every other projection BF16 (unlisted)" {
