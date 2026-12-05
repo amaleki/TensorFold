@@ -573,10 +573,18 @@ extern "C" __global__ void __launch_bounds__(256) fn_attn_merge(const float* __r
 }
 
 #include "flashnext_qsa_tile.cuh"
+#include "flashnext_qsa_tc.cuh"
 
 // The indexer scores 8 rows a block, every head, the sums in fn_qsa_scores' order (its bits).
 template __global__ void qsa_tile::scores<8, 4>(const __nv_bfloat16* __restrict__, const __nv_bfloat16* __restrict__,
     const int* __restrict__, float* __restrict__, int, int, int, int);
+
+// qsa_tc::scores through a plain symbol (TF_FLASHNEXT_QSA_TC).
+extern "C" __global__ void __launch_bounds__(256)
+    fn_qsa_scores_tc(const __nv_bfloat16* __restrict__ IQ, const __nv_bfloat16* __restrict__ POOLED, const int* __restrict__ POS0,
+                     float* __restrict__ SC, int NB, int RATIO, int TOP, int rows) {
+    qsa_tc::scores_body(IQ, POOLED, POS0, SC, NB, RATIO, TOP, rows);
+}
 
 // qsa_tile::scores<8, 4> through a stream's page table: POOLED is its arena's slot in page 0, the same sums.
 extern "C" __global__ void __launch_bounds__(256)
