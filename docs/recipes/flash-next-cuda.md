@@ -63,6 +63,14 @@ tensorfold-native serve nvidia/Qwen3.8-Flash-Next-NVFP4 --tp 2 --rank 0 --master
 The pipeline adapts MiaAI-Lab's MIT recipe patch0014 and retains the same packed weights, BF16 activations,
 16-term dots, scale-FMA order and epilogue. This is an unqualified opt-in pending the GPU gates.
 
+`TF_FLASHNEXT_PROMPT_FP4_TC=1` (sm_120a / sm_121a) runs the routed experts' gate-up on the block-scaled FP4 mma
+(`mxf4nvf4`, m16n8k64): each pass's rows are quantized to NVFP4 (an e4m3 scale per 16 inputs under a per-row power of
+two, `tf_nvfp4_quant_rows`) and multiplied with the same packed NVFP4 weights. `2` also runs the down projection there.
+Unset or `0` keeps the W4A16 kernels above, bit for bit. The FP4 form takes every pass size (prompt, verify, decode), so
+a reply still does not depend on chunking, cached prefixes, drafts or concurrency (`tools/exact.py`, also `--pad`), but
+it is W4A4 arithmetic: replies differ from the W4A16 ones. On a GB10 it cuts the 16k prompt's routed gate-up from
+about 1.17 s to 0.6 s; decode gets slightly slower. Opt-in only.
+
 `tf-cuda-test nvfp4-fact` compares both prompt forms with the decode bytes on skewed routes, row and column tails,
 odd K32 groups and shared-expert skips. The normal CUDA kernel contract adds both replacement kernels and their
 rounding-order controls. Their compiler resource slots remain pending until measured for each served SM.

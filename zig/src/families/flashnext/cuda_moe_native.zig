@@ -61,8 +61,9 @@ pub fn run(self: anytype, native: *const mixed.Owned, n: usize, pairs: usize, pl
             const pt = nvfp4_tile.size(self.k, n);
             try self.k.router.route(self.stream, picks, pairs, e, pt, plan);
             const items = cuda.grouped.maxItems(pairs, e, pt);
-            try nvfp4_tile.run(self.k, pt, self.stream, .up, .{ .x = s.mixed, .stride = dims, .slots = s.slots }, owned.view(), plan, s.moe_act, items, skip);
-            try nvfp4_tile.run(self.k, pt, self.stream, .down_f32, .{ .x = s.moe_act, .stride = owned.width }, owned.view(), plan, s.y, items, skip);
+            const q4: cuda.experts_tile.Rows4 = .{ .codes = s.fp4_codes, .scales = s.fp4_scales, .rowfac = s.fp4_rowfac };
+            try nvfp4_tile.run(self.k, pt, self.stream, .up, .{ .x = s.mixed, .stride = dims, .slots = s.slots }, owned.view(), plan, s.moe_act, items, skip, q4.withRows(n));
+            try nvfp4_tile.run(self.k, pt, self.stream, .down_f32, .{ .x = s.moe_act, .stride = owned.width }, owned.view(), plan, s.y, items, skip, q4.withRows(pairs));
         },
         .fp8g => try fp8(self.k, self.stream, s.picks, s.mixed, owned.view(), plan, pairs, n, s.y, s.moe_act, s.slots),
         else => return error.UnsupportedQuantization,

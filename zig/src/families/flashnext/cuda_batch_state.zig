@@ -301,6 +301,10 @@ pub const Scratch = struct {
     rank: u64 = 0,
     hist: u64 = 0,
     moe_act: u64 = 0,
+    /// TF_FLASHNEXT_PROMPT_FP4_TC's NVFP4 rows (the gate/up's tokens or the down's pairs): codes, scales, row factors.
+    fp4_codes: u64 = 0,
+    fp4_scales: u64 = 0,
+    fp4_rowfac: u64 = 0,
     shared_gate: u64 = 0,
     shared_up: u64 = 0,
     shared_act: u64 = 0,
@@ -380,6 +384,11 @@ pub const Scratch = struct {
         return @alignCast(std.mem.bytesAsSlice(f32, s.host.?.bytes[hostAt(s.cap)[3]..][0 .. n * (dims / 32) * 4]));
     }
 
+    /// Inputs the FP4 rows scratch holds: the gate/up's tokens or the down's pairs, whichever is more.
+    fn fp4Rows(cap: usize) usize {
+        return @max(cap * dims, cap * slots * moe_w);
+    }
+
     /// Bytes `alloc(cap)` takes on the device.
     pub fn bytes(cap: usize, z: Sizes) usize {
         const head_rows = z.head_rows;
@@ -399,6 +408,7 @@ pub const Scratch = struct {
         n += cap * (experts_n + 1) * 4 + pairs * 4 * 2 + pairs * 4 + items * 3 * 4 + 8 + pairs * 4 + nblk * (experts_n + 1) * 4 + pairs * 4;
         n += cap * z.shared * 6 + cap * dims * 4;
         n += pairs * moe_w * 2 + (pairs + z.slots) * dims * 4 + cap * dims * 2;
+        if (cuda.experts_tile.fp4Env() != .off) n += fp4Rows(cap) / 2 + fp4Rows(cap) / 16 + @max(cap, pairs) * 4;
         n += cap * dims * 2 + cap * (dims / 32) * 4 + cap * wide * 2 + cap * dims * 2 + 4 * cap * dims * 4;
         n += cap * wide * 2 * 2 + cap * streams * 4 + vocab * 2 + head_rows * vocab + half * 4 + 4096;
         n += (cap + 1) * dims * 4 + cap * pocket_stride * 4;
@@ -474,7 +484,13 @@ pub const Scratch = struct {
         s.shared_act = try s.add(gpa, d, cap * z.shared * 2);
         s.shared_out = try s.add(gpa, d, cap * dims * 4);
         s.moe_act = try s.add(gpa, d, pairs * moe_w * 2);
-        s.y = try s.add(gpa, d, (pairs + z.slots) * dims * 4); // a spare row: the exchange's odd-row pad
+        if (cuda.experts_tile.fp4Env() != .off) {
+            const r4 = fp4Rows(cap);
+            s.fp4_codes = try s.add(gpa, d, r4 / 2);
+            s.fp4_scales = try s.add(gpa, d, r4 / 16);
+            s.fp4_rowfac = try s.add(gpa, d, @max(cap, pairs) * 4);
+        }
+        s.y = try s.add(gpa, d, (pairs + z.slots) * dims * 4); // a spare row: the exchange odd-row pad
         s.branch = try s.add(gpa, d, cap * dims * 2);
         s.moe_f32 = try s.add(gpa, d, (cap + 1) * dims * 4);
         s.pocket_act = try s.add(gpa, d, cap * pocket_stride * 4);

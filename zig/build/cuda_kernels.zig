@@ -117,9 +117,9 @@ pub const kernels = [_]Kernel{
     .{ .name = "fp8_experts", .flags = &.{"-O3"}, .native_fp = true }, // fp8/experts.cu device code, fp8_experts_v6
     .{ .name = "exlr8", .flags = &.{ "-O3", "--fmad=false" } }, // ours: EXLR8 lane projections, the Metal kernels' order
     .{ .name = "exlr8_dense", .flags = &.{ "-O3", "--fmad=false" } }, // ours: EXLR8 dense matrices by row, the Metal order
-    .{ .name = "nvfp4_experts_tile", .flags = &.{"-O3"}, .min_sm = 80 },
+    .{ .name = "nvfp4_experts_tile", .flags = &.{"-O3"}, .min_sm = 80, .arch_specific = true }, // sm_121a: the FP4 tiles block-scaled mma
     .{ .name = "experts_bf16", .flags = &.{"-O3"} }, // ours: grouped bf16 experts on the plan, mma fragment blocks
-    .{ .name = "experts_mxfp4", .flags = &.{"-O3"} }, // ours: grouped MXFP4 experts as stored, experts_bf16's chain
+    .{ .name = "experts_mxfp4", .flags = &.{"-O3"} }, // ours: grouped MXFP4 experts as stored, experts_bf16s chain
     .{ .name = "nvfp4_experts", .flags = &.{"-O3"} }, // nvfp4/experts.cu's device code, the NVFP4 expert kernels
     .{ .name = "nvfp4_experts32", .flags = &.{"-O3"} }, // ours: GLM's routed experts at block 32 with csf0 scales
     .{ .name = "rank_sum", .flags = &.{"-O3"} }, // ours: the rank-order sum of a reduce-scatter (rank_scatter.zig)

@@ -115,6 +115,7 @@ pub const Kernels = struct {
         if (!cuda.kernels.available) return error.BuiltWithoutKernels;
         // the setting's words 0, 1 and 2 are Mode's off, up and both, in order
         const tile_mode: cuda.experts_tile.Mode = @fromBackingInt(@intCast(try @import("sys").environment.read(u32, "TF_FLASHNEXT_PROMPT_EXPERT_TILE", 0)));
+        const fp4_mode = try cuda.experts_tile.fp4Mode(if (std.c.getenv("TF_FLASHNEXT_PROMPT_FP4_TC")) |v| std.mem.span(v) else null);
         var k: Kernels = undefined;
         k.forms = Forms.resolve();
         k.tfq3 = null;
@@ -144,7 +145,8 @@ pub const Kernels = struct {
         errdefer k.nvfp4.unload();
         k.fp8 = try cuda.experts.Fp8Experts.load(d, @intCast(sms));
         errdefer k.fp8.unload();
-        if (tile_mode != .off) k.expert_tile = try cuda.experts_tile.Tile.load(d, @intCast(sms), tile_mode);
+        if (fp4_mode != .off and (try d.currentCapability()) < 120) return error.PromptFp4NeedsSm120; // the block-scaled FP4 mma
+        if (tile_mode != .off or fp4_mode != .off) k.expert_tile = try cuda.experts_tile.Tile.load(d, @intCast(sms), tile_mode, fp4_mode);
         errdefer if (k.expert_tile) |*tile| tile.unload();
         k.sum = try k.batch.function("fn_sum_slices");
         k.moe_sum = try k.batch.function("fn_moe_sum");

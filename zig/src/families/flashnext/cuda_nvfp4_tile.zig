@@ -15,8 +15,12 @@ pub fn size(k: anytype, n: usize) usize {
 }
 
 /// Prompt tiles may select the K32 pipeline; decode calls take the decode form in equal waves; same bits.
-pub fn run(k: anytype, pt: usize, s: cuda.Stream, epi: cuda.experts.Epi, in: cuda.experts.Rows, l: cuda.experts.Layer, p: cuda.grouped.Plan, out: u64, items: usize, skip: i32) !void {
-    if (pt != 16) if (k.expert_tile) |*tile| if (tile.takes(epi)) return tile.run(s, epi, in, l, p, out, items, skip);
+/// `q`: the pass's NVFP4 rows scratch, which TF_FLASHNEXT_PROMPT_FP4_TC's tiles take (none: the W4A16 tiles).
+/// The FP4 tiles take an epilogue at every pass size (decode and verify too): a row's W4A4 sums then do not depend on
+/// the pass it lands in (chunking, cached prefixes, drafts), as the W4A16 forms' do not.
+pub fn run(k: anytype, pt: usize, s: cuda.Stream, epi: cuda.experts.Epi, in: cuda.experts.Rows, l: cuda.experts.Layer, p: cuda.grouped.Plan, out: u64, items: usize, skip: i32, q: cuda.experts_tile.Rows4) !void {
+    if (k.expert_tile) |*tile| if (tile.fp4Takes(epi) and q.codes != 0) return tile.run(s, epi, in, l, p, out, items, skip, q);
+    if (pt != 16) if (k.expert_tile) |*tile| if (tile.takes(epi)) return tile.run(s, epi, in, l, p, out, items, skip, .{});
     const launch = if (pt == 16) &cuda.experts_waves.run else &cuda.experts.Nvfp4Experts.runFact;
     return launch(&k.nvfp4, s, epi, in, l, p, out, items, skip);
 }

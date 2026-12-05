@@ -120,6 +120,7 @@ pub fn policyOf(c: anytype) [13]u64 {
     grids.update(std.mem.asBytes(&k.nvfp4.resident));
     grids.update(std.mem.asBytes(&k.fp8.resident));
     if (k.expert_tile) |x| grids.update(std.mem.asBytes(&x.resident));
+    if (k.expert_tile) |x| if (x.fp4 != .off) grids.update(&.{ 'f', 'p', '4', @intFromEnum(x.fp4) }); // TF_FLASHNEXT_PROMPT_FP4_TC; off: unchanged
     grids.update(std.mem.asBytes(&k.native_lane.prompt_sms)); // a BF16 prompt tile runs over half these SMs' worth
     grids.update(std.mem.asBytes(&f.mx_min_n)); // TF_FLASHNEXT_PROMPT_MX128: the MXFP8 projections on the relaxed prompt tile
     return .{
