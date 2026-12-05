@@ -97,46 +97,44 @@ users 77.7 / 115.4 / 172.6 / 217.8. The log is [`other-suite/checks.txt`](other-
 
 [llama-benchy](https://github.com/eugr/llama-benchy) 0.4.0, the tool behind the Spark Arena leaderboard:
 `--pp 2048 8192 --tg 128 512 --concurrency 1 2 4 --runs 3 --no-cache --latency-mode generation`. Its workload is the
-continuation of a prose book at each server's default sampling (TensorFold here: temperature 1.0, top_p 0.95, top_k 20), thinking as
+continuation of a prose book at the server's default sampling (temperature 1.0, top_p 0.95, top_k 20), thinking as
 served. Result files and a summary script are in [`llama-benchy/`](llama-benchy/summary.py).
 
 - `tensorfold-dflash2`: the `e41901f6` binary, recommended switches, four streams, 131,072-token context.
 - `tensorfold-mtp`: the same without `--drafter`, which serves the checkpoint's MTP drafts.
-- `ornith-vllm`: a different model of the same size on the same machine, `ornith-ai/Ornith-1.5-35B-A3B-NVFP4` on vLLM
-  0.31.0 (NGC 26.10) with MTP drafts of 3 tokens, an fp8 KV cache and 8 sequences. It was serving other requests at
-  the time, so its figures may be low.
 
 Generation, one stream (tok/s, mean of three runs):
 
-| Prompt / out | TensorFold + DFlash2 | TensorFold + MTP | Ornith on vLLM |
-|---|---|---|---|
-| 2,048 / 128 | 103.7 | 87.7 | 100.6 |
-| 2,048 / 512 | 88.1 | 87.6 | 96.2 |
-| 8,192 / 128 | 117.0 | 103.0 | 93.8 |
-| 8,192 / 512 | 101.2 | 88.2 | 90.7 |
-
-Four streams, and prompt reading:
-
-| Measure | TensorFold + DFlash2 | Ornith on vLLM |
+| Prompt / out | DFlash2 | MTP |
 |---|---|---|
-| Best one-second window of all four streams, 2,048-token prompts | 180 to 195 tok/s | 244 to 250 tok/s |
-| The same, 8,192-token prompts | 138 to 170 tok/s | 249 to 258 tok/s |
-| Generation per request at four streams | 34 to 48 tok/s | 54 to 56 tok/s |
-| Prompt reading (prompt tokens / time to the first token with text) | about 4,850 tok/s | about 7,700 tok/s |
-| First token, one stream, 8,192-token prompt | 1.66 s | 1.11 s |
+| 2,048 / 128 | 103.7 | 87.7 |
+| 2,048 / 512 | 88.1 | 87.6 |
+| 8,192 / 128 | 117.0 | 103.0 |
+| 8,192 / 512 | 101.2 | 88.2 |
+
+Four streams, and prompt reading (DFlash2):
+
+| Measure | Result |
+|---|---|
+| Best one-second window of all four streams, 2,048-token prompts | 180 to 195 tok/s |
+| The same, 8,192-token prompts | 138 to 170 tok/s |
+| Generation per request at four streams | 34 to 48 tok/s |
+| Prompt reading (prompt tokens / time to the first token with text) | about 4,850 tok/s |
+| First token, one stream, 8,192-token prompt | 1.66 s |
 
 What the tool's own columns mean for TensorFold: the server sends an empty first chunk about 8 ms after the request, so
-llama-benchy's "ttfr" and prompt tok/s columns do not measure prompt reading; the tables above use its end-to-end time
-to the first token with text instead. Concurrent prompts are read one after another (at four streams the first tokens
-arrive 4.2 s +- 1.9 s after the request, against 3.9 s +- 0.4 s on vLLM), and llama-benchy's total counts from the
-first stream's first token to the last stream's last, so its totals for TensorFold at two and four streams (68 to
-169 tok/s) include the time spent reading the other prompts. That waiting is real for a client.
+llama-benchy's "ttfr" and prompt tok/s columns do not measure prompt reading; the table above uses its end-to-end time
+to the first token with text instead. Concurrent prompts are read one after another (at four streams with 8,192-token
+prompts the first tokens arrive 4.2 s +- 1.9 s after the request), and llama-benchy's total counts from the first
+stream's first token to the last stream's last, so its totals at two and four streams (68 to 169 tok/s) include the
+time spent reading the other prompts. That waiting is real for a client, and a server that reads concurrent prompts
+together will show higher totals on this tool.
 
 The drafter accepted 47% of its drafted tokens on this text. The 325 tok/s at four streams in the first table of this
 page is `bench_concurrent.py` on short greedy code prompts; both figures stand for their own workload.
 
 For scale, the Spark Arena leaderboard (read 2026-12-05, `tg128`, single node) lists Qwen4-35B-A3B NVFP4 on vLLM at
-42.6 tok/s on one stream and 74.7 on two, and Ornith-1.5-35B-A3B NVFP4 on vLLM at 72.9 to 92.9 and 107.2 to 142.9.
+42.6 tok/s on one stream and 74.7 on two.
 
 ## A defect these receipts found, fixed in `e41901f6`
 

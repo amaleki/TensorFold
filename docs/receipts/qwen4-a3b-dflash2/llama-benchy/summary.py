@@ -3,7 +3,7 @@ Per test: generation tok/s (one stream: the request's own; several: the best one
 per-request generation tok/s, the time to the first token with text (ms) and the prompt tok/s that follows from it."""
 import json, os
 HERE = os.path.dirname(os.path.abspath(__file__))
-NAMES = ("ornith-vllm", "tensorfold-dflash2", "tensorfold-mtp")
+NAMES = ("tensorfold-dflash2", "tensorfold-mtp")
 
 def load(name):
     d = json.load(open(os.path.join(HERE, name + ".json")))
