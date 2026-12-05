@@ -124,7 +124,13 @@ pub fn loadStitched(a: std.mem.Allocator, d: *cuda.Driver, store: *wt.Store, pre
     if (names.len == 0) return error.UnexpectedTensor;
     var buf: [512]u8 = undefined;
     const first = try store.tensor(try std.fmt.bufPrint(&buf, "{s}{s}.weight", .{ prefix, names[0] }));
-    if (first.dtype == .f8_e4m3) {
+    var micro = first.dtype == .f8_e4m3;
+    if (first.dtype == .bf16) for (names[1..]) |name| {
+        // a mixed group (cuda_config.declared's .mixed): its BF16 parts are quantized beside the MXFP8 ones
+        const t = try store.tensor(try std.fmt.bufPrint(&buf, "{s}{s}.weight", .{ prefix, name }));
+        if (t.dtype == .f8_e4m3) micro = true;
+    };
+    if (micro) {
         var value = try readStitched(a, store, prefix, names);
         defer value.deinit(a);
         if (value.n != n or value.k != k) return error.UnexpectedTensor;

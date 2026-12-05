@@ -15,6 +15,7 @@ const experts_n = wt.experts_n;
 /// the knob's floor, and the shared expert's MXFP8 down into its slot's stride.
 pub fn slotsB16(self: anytype, native: *const mixed.Owned, n: usize) bool {
     if (n < @import("cuda_prompt_knobs.zig").moe_b16_min_rows or native.world != 1 or native.split_shared or native.experts.format != .nvfp4) return false;
+    if (!self.tri.writebackOwned()) return false; // hcWritebackMoeB16 runs on our glue alone
     if (!nvfp4_tile.downB16(self.k, nvfp4_tile.size(self.k, n))) return false;
     const w = native.shared[2].native orelse return false;
     return w.mode == .mxfp8 and w.n == dims and cuda.qmmf_shared.eligible(self.k.native_lane, n, w, native.shared_width, self.s.slots * dims);

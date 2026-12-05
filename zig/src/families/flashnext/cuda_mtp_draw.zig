@@ -85,54 +85,6 @@ fn candidates(h: *const mtp.Head, st: cuda.Stream, d: *mtp.Draft, scores: u64, v
     return .{ .vals = vals, .cols = cols };
 }
 
-/// candidates' kernel alone (readCandidates after a synchronize reads it).
-fn launchCandidates(h: *const mtp.Head, st: cuda.Stream, d: *mtp.Draft, scores: u64, v: usize, ld: usize, rows: usize, k: usize) !void {
-    const tv = d.best.ptr + max_rows * 16;
-    try h.topk(st, scores, v, ld, rows, k, tv, tv + max_rows * topk_max * 2);
-}
-
-fn readCandidates(st: cuda.Stream, d: *mtp.Draft, rows: usize, k: usize) !struct { vals: []u16, cols: []i32 } {
-    const tv = d.best.ptr + max_rows * 16;
-    const tc = tv + max_rows * topk_max * 2;
-    const vals = d.host[0 .. rows * k];
-    const cols: []i32 = @alignCast(std.mem.bytesAsSlice(i32, std.mem.sliceAsBytes(d.host[max_rows * topk_max ..][0 .. 2 * rows * k])));
-    try copyReady(st, std.mem.sliceAsBytes(vals), tv);
-    try copyReady(st, std.mem.sliceAsBytes(cols), tc);
-    return .{ .vals = vals, .cols = cols };
-}
-
-/// draws over several windows: each one's kernels queued, one synchronize, then each window read as draws reads it.
-/// A window draws needs whole rows for (masks, a wider top_k) takes draws itself afterwards.
-pub fn drawsMany(h: *const mtp.Head, st: cuda.Stream, gpa: std.mem.Allocator, ds: []const *mtp.Draft, sms: []const ?Sampling, masks: []const []const u32, outs: []const []u32) !void {
-    for (ds, sms, masks) |d, sm, m| {
-        if (m.len != 0) continue;
-        try h.best(st, d.logits.ptr, vocab, vocab, d.rows, d.best.ptr);
-        if (mtp.isSampled(sm) and usable(sm.?)) try launchCandidates(h, st, d, d.logits.ptr, vocab, vocab, d.rows, sm.?.top_k);
-    }
-    try st.synchronize();
-    if (@import("cuda_head2.zig").current) |h2| h2.report(st);
-    for (ds, sms, masks, outs) |d, sm, m, out| {
-        const n = d.rows;
-        var pending: [max_rows]u32 = undefined;
-        if (m.len == 0 and !mtp.isSampled(sm)) {
-            try checkBest(st, d, null);
-            for (pending[0..n], 0..) |*t, r| t.* = try full.pickBest(d.best_host[r * 4 ..][0..4].*);
-        } else if (m.len == 0 and usable(sm.?)) {
-            const k: usize = sm.?.top_k;
-            const c = try readCandidates(st, d, n, k);
-            try checkBest(st, d, null);
-            for (pending[0..n], 0..) |*t, r| t.* = drawTopk(gpa, c.vals[r * k ..][0..k], c.cols[r * k ..][0..k], null, d.fed0 + 1 + r, sm.?) catch |err| {
-                if (err == error.ProposalNonfinite) badVerify(d, r, d.best_host[r * 4 ..][0..4].*, null, false);
-                return err;
-            };
-        } else {
-            try draws(h, st, gpa, d, sm, m, out);
-            continue;
-        }
-        @memcpy(out[0..n], pending[0..n]);
-    }
-}
-
 /// The head's sampled draft from its candidates: drawRow's draw, and the drawn token's probability under `lse`.
 pub fn pickHead(h: *const mtp.Head, st: cuda.Stream, gpa: std.mem.Allocator, d: *mtp.Draft, lse: f32, position: u64, s: Sampling) !Pick {
     const n = h.ids.len;

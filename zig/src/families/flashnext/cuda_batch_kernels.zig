@@ -193,6 +193,12 @@ pub const Kernels = struct {
         return k.nativeMatmul(s, x, ldx, m, w, y, part, out);
     }
 
+    /// matmul for the shared expert's gate and up: a prompt pass's MXFP8 weights take the relaxed tile under forms.shared_mx.
+    pub fn sharedMatmul(k: *const Kernels, relaxed: bool, s: cuda.Stream, x: u64, ldx: usize, m: usize, w: cuda.qmmf.Weight, y: u64, part: u64) !void {
+        if (relaxed and k.native_lane.prompt_mx != null and w.mode == .mxfp8) return k.native_lane.matmulPromptMx(s, x, ldx, m, w, y, .bf16);
+        return k.native_lane.matmul(s, x, ldx, m, w, y, part);
+    }
+
     /// TF_FLASHNEXT_PROFILE=1: each chunk's wall time (synchronized) and its host n-gram gather on stderr.
     pub fn profile() bool {
         // the startup check refused every malformed value already, so a plain default stands here

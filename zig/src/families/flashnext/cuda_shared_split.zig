@@ -9,8 +9,10 @@ pub fn run(self: anytype, native: *const mixed.Owned, n: usize) !void {
     const dims = wt.dims;
     const glue = self.tri.own orelse return error.NativeGlueRequired;
     const width = if (native.split_shared) native.shared_width / 2 else native.shared_width;
-    try self.k.native_lane.matmul(self.stream, s.mixed, dims, n, native.shared[0].native.?, s.shared_gate, s.native_part);
-    try self.k.native_lane.matmul(self.stream, s.mixed, dims, n, native.shared[1].native.?, s.shared_up, s.native_part);
+    // a whole (unsplit) shared expert's prompt rows may take the relaxed MXFP8 tile (TF_FLASHNEXT_PROMPT_SHARED_MX)
+    const relaxed = !native.split_shared and self.k.forms.shared_mx and self.hooks.prompt;
+    try self.k.sharedMatmul(relaxed, self.stream, s.mixed, dims, n, native.shared[0].native.?, s.shared_gate, s.native_part);
+    try self.k.sharedMatmul(relaxed, self.stream, s.mixed, dims, n, native.shared[1].native.?, s.shared_up, s.native_part);
     try glue.sharedSwiGLU(self.stream, s.shared_gate, s.shared_up, s.shared_act, n, width);
     var input = s.shared_act;
     if (native.split_shared) {

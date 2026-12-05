@@ -200,15 +200,19 @@ pub const Engine = struct {
         }
         errdefer e.head_q.free();
         e.head2 = null;
-        if (head_tensor.dtype == .bf16 and world == 1 and !(try @import("cuda_head.zig").enabled()) and @import("cuda_head2.zig").enabled()) {
+        const head_bf16 = if (e.head_q.native) |w| w.mode == .bf16 else false; // TF_FLASHNEXT_DENSE_MXFP8=all: no BF16 head to pair with
+        if (head_tensor.dtype == .bf16 and head_bf16 and world == 1 and !(try @import("cuda_head.zig").enabled()) and @import("cuda_head2.zig").enabled()) {
             e.head2 = try @import("cuda_head2.zig").Head2.load(gpa, driver, head_tensor.bytes);
             @import("cuda_head2.zig").current = e.head2;
         }
-        errdefer if (e.head2) |h2| h2.free(gpa);
+        errdefer if (e.head2) |h2| {
+            if (@import("cuda_head2.zig").current == h2) @import("cuda_head2.zig").current = null;
+            h2.free(gpa);
+        };
         e.head_mx = null;
-        if (e.head2 != null and e.head_q.native != null and e.head_q.native.?.mode == .bf16 and @import("cuda_projection.zig").headFullMx()) {
+        if (e.head2 != null and @import("cuda_projection.zig").headFullMx()) {
             e.head_mx = try @import("cuda_projection.zig").denseMx(gpa, driver, head_tensor);
-            std.log.info("flashnext: lm_head: two-stage (BF16) for greedy rows, an MXFP8 copy for whole rows", .{});
+            std.log.info("flashnext: lm_head: two-stage (BF16) for greedy rows, an MXFP8 copy for sampled whole rows", .{});
         }
         errdefer if (e.head_mx) |*h| h.free();
         var pack_mod = try cuda.Module.load(driver, cuda.kernels.experts_pack);
@@ -261,7 +265,10 @@ pub const Engine = struct {
         e.batch_k.deinit();
         e.ngram.deinit();
         for (e.layers[0..e.n_layers]) |*l| l.free(e.gpa);
-        if (e.head2) |h2| h2.free(e.gpa);
+        if (e.head2) |h2| {
+            if (@import("cuda_head2.zig").current == h2) @import("cuda_head2.zig").current = null;
+            h2.free(e.gpa);
+        }
         if (e.head_mx) |*h| h.free();
         e.head_q.free();
         e.mixer.free();

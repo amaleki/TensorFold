@@ -78,7 +78,8 @@ extern "C" __global__ void __launch_bounds__(256) fn_head2_seed(const __nv_bfloa
     float mine = CUDART_INF_F;
     if (warp * 8 < k) {
         const int g = lane >> 2, t = lane & 3;
-        const int col = seeds[r * k + min(warp * 8 + g, k - 1)];
+        const int seed = seeds[r * k + min(warp * 8 + g, k - 1)];
+        const int col = max(seed, 0); // fn_row_topk writes -1 for a row with a non-finite score
         float v0, v1;
         exact8(reinterpret_cast<const uint32_t*>(xr), reinterpret_cast<const uint2*>(w), K, col, lane, v0, v1);
         if (lane < 4) {
@@ -88,6 +89,7 @@ extern "C" __global__ void __launch_bounds__(256) fn_head2_seed(const __nv_bfloa
             if (ok0) mine = isfinite(e0) ? fminf(mine, e0) : -CUDART_INF_F;
             if (ok1) mine = isfinite(e1) ? fminf(mine, e1) : -CUDART_INF_F;
         }
+        if (seed < 0) mine = -CUDART_INF_F; // no threshold: nothing is pruned
     }
     for (int o = 16; o; o >>= 1) mine = fminf(mine, __shfl_xor_sync(0xffffffffu, mine, o));
     if (lane == 0) low[warp] = mine;

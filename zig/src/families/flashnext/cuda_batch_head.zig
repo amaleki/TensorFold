@@ -31,7 +31,7 @@ pub fn head(self: anytype, logits_host: ?[]u8) !void {
             }
             try self.readoutKeep(self.m.mixer, 0, n, mixer_keep);
             const out = if (self.hooks.logits_out != 0) self.hooks.logits_out else return error.UnexpectedTensor;
-            if (if (logits_host == null) fast(self, n) else null) |h2| try h2.project(self, self.m.head.native.?, out, n, self.hooks.head_k) else try self.projectHead(out, n);
+            if (if (logits_host == null) fast(self, n) else null) |h2| try h2.project(self, self.m.head.native.?, out, n, self.hooks.head_k) else try projectHeadAs(self, out, n, self.hooks.head_k != 0);
             row0 = 0;
             for (self.lanes) |l| {
                 try self.copy(l.logits, out + row0 * vocab * 2, l.rows * vocab * 2);
@@ -58,13 +58,14 @@ pub fn head(self: anytype, logits_host: ?[]u8) !void {
                 try self.copy(s.h, s.h + r * wide * 2, wide * 2);
                 try self.copy(s.pss, s.pss + r * pss_n * 4, pss_n * 4);
                 try self.copy(s.inj, s.inj + r * streams * 2, streams * 2);
-                try self.copy(s.y, s.y + r * s.slots * dims * 4, s.slots * dims * 4);
+                const yb: usize = if (self.slots_b16) 2 else 4; // TF_FLASHNEXT_MOE_B16: the slots' rows are bf16
+                try self.copy(s.y, s.y + r * s.slots * dims * yb, s.slots * dims * yb);
                 try self.copy(s.wts, s.wts + r * s.slots * 4, s.slots * 4);
                 if (self.pending_f32) try self.copy(s.moe_f32, s.moe_f32 + r * dims * 4, dims * 4);
             }
             if (self.hooks.streams == 0) try self.writeback(0, 1);
             try self.readout(self.m.mixer, 0, 1);
-            try self.projectHead(s.logits, 1);
+            try projectHeadAs(self, s.logits, 1, true); // a prompt's last row: one row, the exact head
             if (logits_host) |lh| {
                 try self.complete();
                 const d = self.stream.d;
@@ -85,9 +86,16 @@ fn fast(self: anytype, n: usize) ?*const @import("cuda_head2.zig").Head2 {
 
 /// Column tiles keep their own reduction order; each gathered row restores global vocabulary order.
 pub fn projectHead(self: anytype, out: u64, n: usize) !void {
+    return projectHeadAs(self, out, n, false);
+}
+
+/// `exact`: rows whose argmax must be the two-stage head's (greedy rows, a prompt's last row) skip the MXFP8 copy
+/// of TF_FLASHNEXT_HEAD_FULL_MXFP8, so a greedy reply does not depend on which path a round's rows took.
+pub fn projectHeadAs(self: anytype, out: u64, n: usize, exact: bool) !void {
     const s = self.s;
     if (self.m.head.n == vocab) {
-        _ = try self.lane(s.mixed, s.xsm, self.m.head_full orelse self.m.head, out, s.dummy, n, 1);
+        const head = if (exact) self.m.head else self.m.head_full orelse self.m.head;
+        _ = try self.lane(s.mixed, s.xsm, head, out, s.dummy, n, 1);
         return;
     }
     if (self.m.head.n != vocab / 2 or n > s.cap or n > s.head_rows) return error.UnexpectedTensor;
