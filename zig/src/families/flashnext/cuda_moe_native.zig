@@ -11,6 +11,15 @@ const Kernels = @import("cuda_batch_kernels.zig").Kernels;
 const dims = wt.dims;
 const experts_n = wt.experts_n;
 
+/// Whether a pass's slots can be bf16 rows (TF_FLASHNEXT_MOE_B16): a lone NVFP4 layer on the prompt tile and W4A16 down epilogue, rows from
+/// the knob's floor, and the shared expert's MXFP8 down into its slot's stride.
+pub fn slotsB16(self: anytype, native: *const mixed.Owned, n: usize) bool {
+    if (n < @import("cuda_prompt_knobs.zig").moe_b16_min_rows or native.world != 1 or native.split_shared or native.experts.format != .nvfp4) return false;
+    if (!nvfp4_tile.downB16(self.k, nvfp4_tile.size(self.k, n))) return false;
+    const w = native.shared[2].native orelse return false;
+    return w.mode == .mxfp8 and w.n == dims and cuda.qmmf_shared.eligible(self.k.native_lane, n, w, native.shared_width, self.s.slots * dims);
+}
+
 /// moeBlockKeep's native layer: each routed pair's fp32 row into y [pairs, dims], the shared slot's on rank 0.
 pub fn run(self: anytype, native: *const mixed.Owned, n: usize, pairs: usize, plan: cuda.grouped.Plan) !void {
     const s = self.s;
@@ -63,7 +72,9 @@ pub fn run(self: anytype, native: *const mixed.Owned, n: usize, pairs: usize, pl
             const items = cuda.grouped.maxItems(pairs, e, pt);
             const q4: cuda.experts_tile.Rows4 = .{ .codes = s.fp4_codes, .scales = s.fp4_scales, .rowfac = s.fp4_rowfac };
             try nvfp4_tile.run(self.k, pt, self.stream, .up, .{ .x = s.mixed, .stride = dims, .slots = s.slots }, owned.view(), plan, s.moe_act, items, skip, q4.withRows(n));
-            try nvfp4_tile.run(self.k, pt, self.stream, .down_f32, .{ .x = s.moe_act, .stride = owned.width }, owned.view(), plan, s.y, items, skip, q4.withRows(pairs));
+            if (self.slots_b16) {
+                try nvfp4_tile.runDownB16(self.k, self.stream, .{ .x = s.moe_act, .stride = owned.width }, owned.view(), plan, s.y, items, skip);
+            } else try nvfp4_tile.run(self.k, pt, self.stream, .down_f32, .{ .x = s.moe_act, .stride = owned.width }, owned.view(), plan, s.y, items, skip, q4.withRows(pairs));
         },
         .fp8g => try fp8(self.k, self.stream, s.picks, s.mixed, owned.view(), plan, pairs, n, s.y, s.moe_act, s.slots),
         else => return error.UnsupportedQuantization,

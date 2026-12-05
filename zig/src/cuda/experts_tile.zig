@@ -51,6 +51,9 @@ pub const Tile = struct {
     /// swiglu, down_f32, quant_rows
     fp4_fns: [3]Function = undefined,
     fp4_resident: [2]usize = .{ 0, 0 },
+    /// The down tile storing bf16 rows (TF_FLASHNEXT_MOE_B16) and its resident blocks; loaded with the tile.
+    down_b16: Function = undefined,
+    down_b16_resident: usize = 0,
     pub const fp4_symbols = [3][:0]const u8{ "tf_nvfp4_fp4_swiglu", "tf_nvfp4_fp4_down_f32", "tf_nvfp4_quant_rows" };
     pub const fp4_shared = [2]u32{ 3 * (2048 + 256 + 4 * 2 * 2 * 576), 4 * (2048 + 256 + 4 * 2 * 576) };
     pub const symbols = [2][:0]const u8{ "tf_nvfp4_tile_swiglu", "tf_nvfp4_tile_down_f32" };
@@ -66,6 +69,8 @@ pub const Tile = struct {
             f.* = try m.function(name);
             resident.* = @max(1, try f.occupancy(128, bytes)) * sms;
         }
+        tile.down_b16 = try m.function("tf_nvfp4_tile_down_b16");
+        tile.down_b16_resident = @max(1, try tile.down_b16.occupancy(128, shared[1])) * sms;
         if (fp4 != .off) {
             for (fp4_symbols, &tile.fp4_fns) |name, *f| f.* = try m.function(name);
             for (fp4_shared, tile.fp4_fns[0..2], &tile.fp4_resident) |bytes, f, *resident| resident.* = @max(1, try f.occupancy(256, bytes)) * sms;
@@ -105,6 +110,32 @@ pub const Tile = struct {
         a.add(if (gate) l.limit else @as(f32, 0));
         a.add(skip);
         try launch.launch(t.fns[index], .{ .grid = .{ .x = @intCast(grid) }, .block = .{ .x = 128 }, .shared = shared[index] }, s, &a);
+    }
+    /// Whether runDownB16 serves the down epilogue: the W4A16 tile takes it (TF_FLASHNEXT_PROMPT_EXPERT_TILE=2) and the FP4 tile does not.
+    pub fn takesDownB16(t: *const Tile) bool {
+        return t.selection == .both and !t.fp4Takes(.down_f32);
+    }
+    /// run(.down_f32) with the output rows in bf16 (each rounded once from the fp32 sums), the same plan, weights and sums.
+    pub fn runDownB16(t: *const Tile, s: Stream, in: experts.Rows, l: experts.Layer, p: grouped.Plan, out: u64, items: usize, skip: i32) !void {
+        if (!t.takesDownB16()) return error.EpilogueNotBuilt;
+        const n = l.dims;
+        const k = l.width;
+        if (n == 0 or k == 0 or n % 32 != 0 or k % 32 != 0 or in.stride < k) return error.BadExpertShape;
+        const grid = @min(items * ((n / 32 + 3) / 4), t.down_b16_resident);
+        if (grid == 0) return;
+        var a: launch.Args = .{};
+        a.add(in.x);
+        a.add(@as(i32, @intCast(in.stride)));
+        a.add(@as(i32, 0));
+        a.add(l.down);
+        a.add(l.down_scale);
+        a.add(@as(i32, @intCast(k / 32)));
+        a.add(@as(i32, @intCast(n / 32)));
+        for ([_]u64{ p.items, p.counts, p.members, out }) |v| a.add(v);
+        a.add(@as(i32, @intCast(n)));
+        a.add(@as(f32, 0));
+        a.add(skip);
+        try launch.launch(t.down_b16, .{ .grid = .{ .x = @intCast(grid) }, .block = .{ .x = 128 }, .shared = shared[1] }, s, &a);
     }
     /// The rows (q.rows of in.x) to NVFP4 in q, then the FP4 tile on them: same plan, weights and outputs as run.
     fn runFp4(t: *const Tile, s: Stream, epi: experts.Epi, in: experts.Rows, l: experts.Layer, p: grouped.Plan, out: u64, items: usize, skip: i32, q: Rows4) !void {

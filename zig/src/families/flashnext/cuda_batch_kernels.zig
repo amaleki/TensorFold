@@ -46,6 +46,7 @@ pub const Forms = struct {
     mx_min_n: usize = 1024, // TF_FLASHNEXT_PROMPT_MX128 (0: the exact kernels in prompt passes too)
     shared_mx: bool = false, // TF_FLASHNEXT_PROMPT_SHARED_MX: the shared expert's prompt rows on that tile too
     gdn_wy: bool = false, // TF_FLASHNEXT_GDN_WY: prompt passes' DeltaNet chunkwise on tensor cores (not the same bits)
+    moe_b16: bool = false, // TF_FLASHNEXT_MOE_B16: prompt passes' MoE slots in bf16 (not the same bits)
 
     pub fn resolve() Forms {
         return .{
@@ -59,6 +60,7 @@ pub const Forms = struct {
             .mx_min_n = @import("cuda_prompt_knobs.zig").mx128MinN(),
             .shared_mx = @import("cuda_prompt_knobs.zig").sharedMx(),
             .gdn_wy = @import("cuda_prompt_knobs.zig").gdnWy(),
+            .moe_b16 = @import("cuda_prompt_knobs.zig").moeB16(),
         };
     }
 };

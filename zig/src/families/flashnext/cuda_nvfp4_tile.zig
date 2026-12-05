@@ -25,6 +25,19 @@ pub fn run(k: anytype, pt: usize, s: cuda.Stream, epi: cuda.experts.Epi, in: cud
     return launch(&k.nvfp4, s, epi, in, l, p, out, items, skip);
 }
 
+/// Whether the routed down of an n-row pass can store bf16 slots (TF_FLASHNEXT_MOE_B16): the prompt tile, the W4A16 down epilogue.
+pub fn downB16(k: anytype, pt: usize) bool {
+    if (pt == 16) return false;
+    if (k.expert_tile) |*tile| return tile.takesDownB16();
+    return false;
+}
+
+/// run(.down_f32) storing bf16 rows; only where downB16.
+pub fn runDownB16(k: anytype, s: cuda.Stream, in: cuda.experts.Rows, l: cuda.experts.Layer, p: cuda.grouped.Plan, out: u64, items: usize, skip: i32) !void {
+    const tile = if (k.expert_tile) |*t| t else return error.EpilogueNotBuilt;
+    return tile.runDownB16(s, in, l, p, out, items, skip);
+}
+
 test {
     _ = @import("cuda_nvfp4_tile_test.zig");
 }

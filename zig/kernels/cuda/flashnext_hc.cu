@@ -4,6 +4,7 @@
 
 #include <cuda_bf16.h>
 #include <stdint.h>
+#include <type_traits>
 
 #include "common/fold.cuh"
 #include "common/glue_math.cuh"
@@ -57,10 +58,22 @@ using tf_common::block_sum_serial;
 using namespace fn_hc;
 
 // glue._hc_writeback, program (row, 256 columns): MODE 0 sums only, 2 MoE slots (fp32 y and weights), 4 K slices.
-template <int MODE>
+// One slot value of y: fp32 rows as stored (RND: rounded to bf16 first, the value a bf16 row holds), or bf16 rows.
+template <typename YT, bool RND>
+__device__ __forceinline__ float y_val(const YT* y, long long i) {
+    if constexpr (std::is_same_v<YT, float>) {
+        const float v = y[i];
+        if constexpr (RND) return __bfloat162float(__float2bfloat16_rn(v));
+        else return v;
+    } else {
+        return __bfloat162float(y[i]);
+    }
+}
+
+template <int MODE, typename YT = float, bool RND = false>
 __device__ __forceinline__ void hc_writeback(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* __restrict__ PSS,
                                              const float* __restrict__ BR, const __nv_bfloat16* __restrict__ INJ,
-                                             const float* __restrict__ Y, const float* __restrict__ WTS, long long RS, int D,
+                                             const YT* __restrict__ Y, const float* __restrict__ WTS, long long RS, int D,
                                              int S, int TOPK, int SLOTS, int WORLD) {
     constexpr int MAXS = 8;
     __shared__ float red[8][MAXS];
@@ -75,7 +88,7 @@ __device__ __forceinline__ void hc_writeback(const __nv_bfloat16* H, __nv_bfloat
         float acc = 0.0f;
         for (int k = 0; k <= TOPK; ++k) {
             const long long at = static_cast<long long>(r) * SLOTS + k;
-            acc = __fmaf_rn(Y[at * D + d], WTS[at], acc);
+            acc = __fmaf_rn(y_val<YT, RND>(Y, at * D + d), WTS[at], acc);
         }
         branch = rbf(acc);
     }
@@ -99,26 +112,40 @@ __device__ __forceinline__ void hc_writeback(const __nv_bfloat16* H, __nv_bfloat
 }
 
 extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback0(const __nv_bfloat16* H, float* PSS, int D, int S) {
-    hc_writeback<0>(H, nullptr, PSS, nullptr, nullptr, nullptr, nullptr, 0, D, S, 0, 1, 1);
+    hc_writeback<0, float>(H, nullptr, PSS, nullptr, nullptr, nullptr, nullptr, 0, D, S, 0, 1, 1);
 }
 
 extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_moe(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* PSS,
                                                                       const __nv_bfloat16* INJ, const float* Y,
                                                                       const float* WTS, int D, int S, int TOPK, int SLOTS) {
-    hc_writeback<2>(H, HOUT, PSS, nullptr, INJ, Y, WTS, 0, D, S, TOPK, SLOTS, 1);
+    hc_writeback<2, float>(H, HOUT, PSS, nullptr, INJ, Y, WTS, 0, D, S, TOPK, SLOTS, 1);
+}
+
+// TF_FLASHNEXT_MOE_B16 on a pass that keeps fp32 slots: each slot value rounded to bf16 as it is read, the value a bf16 row holds.
+extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_moe_r(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* PSS,
+                                                                        const __nv_bfloat16* INJ, const float* Y,
+                                                                        const float* WTS, int D, int S, int TOPK, int SLOTS) {
+    hc_writeback<2, float, true>(H, HOUT, PSS, nullptr, INJ, Y, WTS, 0, D, S, TOPK, SLOTS, 1);
+}
+
+// TF_FLASHNEXT_MOE_B16: the same, the slots' rows in bf16 (each routed expert's and the shared expert's output rounded once).
+extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_moe_b16(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* PSS,
+                                                                          const __nv_bfloat16* INJ, const __nv_bfloat16* Y,
+                                                                          const float* WTS, int D, int S, int TOPK, int SLOTS) {
+    hc_writeback<2, __nv_bfloat16>(H, HOUT, PSS, nullptr, INJ, Y, WTS, 0, D, S, TOPK, SLOTS, 1);
 }
 
 extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_slices(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* PSS,
                                                                          const float* BR, const __nv_bfloat16* INJ,
                                                                          long long RS, int D, int S, int WORLD) {
-    hc_writeback<4>(H, HOUT, PSS, BR, INJ, nullptr, nullptr, RS, D, S, 0, 1, WORLD);
+    hc_writeback<4, float>(H, HOUT, PSS, BR, INJ, nullptr, nullptr, RS, D, S, 0, 1, WORLD);
 }
 
 // hc_writeback<MODE> then fn_hc_normalize in one block a row, slices summed and added in their order: the same bits.
-template <int MODE, int NC, int S>
+template <int MODE, int NC, int S, typename YT = float, bool RND = false>
 __device__ __forceinline__ void hc_writeback_norm(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* __restrict__ PSS,
                                                   const float* __restrict__ BR, const __nv_bfloat16* __restrict__ INJ,
-                                                  const float* __restrict__ Y, const float* __restrict__ WTS,
+                                                  const YT* __restrict__ Y, const float* __restrict__ WTS,
                                                   const float* __restrict__ SCALE, __nv_bfloat16* __restrict__ NORM,
                                                   long long RS, float eps, int TOPK, int SLOTS, int WORLD) {
     constexpr int D = NC * 256;
@@ -138,7 +165,7 @@ __device__ __forceinline__ void hc_writeback_norm(const __nv_bfloat16* H, __nv_b
             float acc = 0.0f;
             for (int k = 0; k <= TOPK; ++k) {
                 const long long at = static_cast<long long>(r) * SLOTS + k;
-                acc = __fmaf_rn(Y[at * D + d], WTS[at], acc);
+                acc = __fmaf_rn(y_val<YT, RND>(Y, at * D + d), WTS[at], acc);
             }
             branch = rbf(acc);
         }
@@ -184,17 +211,27 @@ __device__ __forceinline__ void hc_writeback_norm(const __nv_bfloat16* H, __nv_b
 #define TF_FLASHNEXT_NC 10
 #endif
 extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_norm0(const __nv_bfloat16* H, float* PSS, const float* SCALE, __nv_bfloat16* NORM, float eps) {
-    hc_writeback_norm<0, TF_FLASHNEXT_NC, 4>(H, nullptr, PSS, nullptr, nullptr, nullptr, nullptr, SCALE, NORM, 0, eps, 0, 1, 1);
+    hc_writeback_norm<0, TF_FLASHNEXT_NC, 4, float>(H, nullptr, PSS, nullptr, nullptr, nullptr, nullptr, SCALE, NORM, 0, eps, 0, 1, 1);
 }
 
 extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_norm_moe(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* PSS, const __nv_bfloat16* INJ,
     const float* Y, const float* WTS, const float* SCALE, __nv_bfloat16* NORM, float eps, int TOPK, int SLOTS) {
-    hc_writeback_norm<2, TF_FLASHNEXT_NC, 4>(H, HOUT, PSS, nullptr, INJ, Y, WTS, SCALE, NORM, 0, eps, TOPK, SLOTS, 1);
+    hc_writeback_norm<2, TF_FLASHNEXT_NC, 4, float>(H, HOUT, PSS, nullptr, INJ, Y, WTS, SCALE, NORM, 0, eps, TOPK, SLOTS, 1);
+}
+
+extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_norm_moe_r(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* PSS, const __nv_bfloat16* INJ,
+    const float* Y, const float* WTS, const float* SCALE, __nv_bfloat16* NORM, float eps, int TOPK, int SLOTS) {
+    hc_writeback_norm<2, TF_FLASHNEXT_NC, 4, float, true>(H, HOUT, PSS, nullptr, INJ, Y, WTS, SCALE, NORM, 0, eps, TOPK, SLOTS, 1);
+}
+
+extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_norm_moe_b16(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* PSS, const __nv_bfloat16* INJ,
+    const __nv_bfloat16* Y, const float* WTS, const float* SCALE, __nv_bfloat16* NORM, float eps, int TOPK, int SLOTS) {
+    hc_writeback_norm<2, TF_FLASHNEXT_NC, 4, __nv_bfloat16>(H, HOUT, PSS, nullptr, INJ, Y, WTS, SCALE, NORM, 0, eps, TOPK, SLOTS, 1);
 }
 
 extern "C" __global__ void __launch_bounds__(256) fn_hc_writeback_norm_slices(const __nv_bfloat16* H, __nv_bfloat16* HOUT, float* PSS, const float* BR,
     const __nv_bfloat16* INJ, long long RS, const float* SCALE, __nv_bfloat16* NORM, float eps, int WORLD) {
-    hc_writeback_norm<4, TF_FLASHNEXT_NC, 4>(H, HOUT, PSS, BR, INJ, nullptr, nullptr, SCALE, NORM, RS, eps, 0, 1, WORLD);
+    hc_writeback_norm<4, TF_FLASHNEXT_NC, 4, float>(H, HOUT, PSS, BR, INJ, nullptr, nullptr, SCALE, NORM, RS, eps, 0, 1, WORLD);
 }
 
 // qmm._qmm_hcdown, block (16 rows, 64 columns, K slice): the slice's normed rows times the down rows, fp32 to PART.

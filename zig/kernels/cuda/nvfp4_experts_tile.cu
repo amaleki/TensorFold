@@ -204,6 +204,8 @@ __device__ __forceinline__ void tile_body(const __nv_bfloat16* __restrict__ X, i
   }
 TF_TILE4(tf_nvfp4_tile_swiglu, 2, 2, 4, 4)
 TF_TILE4(tf_nvfp4_tile_down_f32, 1, 0, 2, 3)
+// The same down tile storing bf16 rows (EPI 3: epilogue()'s plain bf16 store), TF_FLASHNEXT_MOE_B16.
+TF_TILE4(tf_nvfp4_tile_down_b16, 1, 3, 2, 3)
 
 // ---- Wave 3 ----
 // TF_FLASHNEXT_PROMPT_FP4_TC (sm_121a): rows quantized to NVFP4 (tf_nvfp4_quant_rows) times the same packed weights

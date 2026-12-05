@@ -46,6 +46,7 @@ pub fn run(pass: anytype, st: cuda.Stream, native: anytype, n: usize) !void {
 pub fn down(pass: anytype, st: cuda.Stream, input: u64, native: anytype, n: usize) !void {
     const s = pass.s;
     const w = native.shared[2].native.?;
+    if (pass.slots_b16) return pass.k.native_lane.matmulBf16Strided(st, input, native.shared_width, n, w, s.y + (s.slots - 1) * dims * 2, s.slots * dims);
     if (w.n == dims and cuda.qmmf_shared.eligible(pass.k.native_lane, n, w, native.shared_width, s.slots * dims))
         return pass.k.native_lane.matmulF32Strided(st, input, native.shared_width, n, w, s.y + (s.slots - 1) * dims * 4, s.slots * dims);
     const glue = pass.tri.own orelse return error.NativeGlueRequired;

@@ -382,6 +382,17 @@ pub const Tri = struct {
         return g.hcWritebackNorm(t.s, h, hout, pss, branch, inj, y, wts, scale, norm, eps, rs, rows, dims, streams, mode, topk, slots, world);
     }
 
+    /// hcWriteback mode 2 / hcWritebackNorm mode 2 with bf16 slot rows (TF_FLASHNEXT_MOE_B16): the native glue only.
+    pub fn hcWritebackMoeB16(t: Tri, h: u64, hout: u64, pss: u64, inj: u64, y: u64, wts: u64, rows: usize, dims: usize, streams: usize, topk: usize, slots: usize) !void {
+        const g = t.glue("_hc_writeback") orelse return error.NativeGlueRequired;
+        return g.hcWritebackMoeB16(t.s, h, hout, pss, inj, y, wts, rows, dims, streams, topk, slots);
+    }
+
+    pub fn hcWritebackNormMoeB16(t: Tri, h: u64, hout: u64, pss: u64, inj: u64, y: u64, wts: u64, scale: u64, norm: u64, eps: f32, rows: usize, dims: usize, streams: usize, topk: usize, slots: usize) !void {
+        const g = t.glue("_hc_writeback") orelse return error.NativeGlueRequired;
+        return g.hcWritebackNormMoeB16(t.s, h, hout, pss, inj, y, wts, scale, norm, eps, rows, dims, streams, topk, slots);
+    }
+
     /// glue.ple_embed: gathered n-gram rows, MLX 4-bit group 32. `scale` is a constexpr.
     pub fn pleEmbed(t: Tri, weight: u64, scales: u64, biases: u64, out: u64, xs: u64, rows: usize, heads: usize, dh: usize, scale: f32) !void {
         if (t.set == null) return error.CapturedKernelsRequired; // the row path's n-gram check only

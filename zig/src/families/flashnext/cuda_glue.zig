@@ -34,6 +34,8 @@ pub const Pg = extern struct { pt: u64 = 0, ps: i64 = 0, ptok: c_int = 0 };
 const Fns = struct {
     wb0: cuda.Function,
     wb_moe: cuda.Function,
+    wb_moe_b16: cuda.Function,
+    wbn_moe_b16: cuda.Function,
     wb_slices: cuda.Function,
     // each writeback with fn_hc_normalize in one block a row (2560 columns, 4 streams): the same bits
     wbn0: cuda.Function,
@@ -135,12 +137,16 @@ pub const Glue = struct {
         errdefer g.norms.unload();
         g.route = try cuda.route_rows.RouteRows.load(d);
         errdefer g.route.unload();
+        const b16 = @import("cuda_prompt_knobs.zig").moeB16();
         g.f = .{
             .wb0 = try g.hc.function("fn_hc_writeback0"),
-            .wb_moe = try g.hc.function("fn_hc_writeback_moe"),
+            // TF_FLASHNEXT_MOE_B16: fp32 slot rows are read rounded to bf16, the value a bf16 row (a prompt pass's) holds
+            .wb_moe = try g.hc.function(if (b16) "fn_hc_writeback_moe_r" else "fn_hc_writeback_moe"),
+            .wb_moe_b16 = try g.hc.function("fn_hc_writeback_moe_b16"),
+            .wbn_moe_b16 = try g.hc.function("fn_hc_writeback_norm_moe_b16"),
             .wb_slices = try g.hc.function("fn_hc_writeback_slices"),
             .wbn0 = try g.hc.function("fn_hc_writeback_norm0"),
-            .wbn_moe = try g.hc.function("fn_hc_writeback_norm_moe"),
+            .wbn_moe = try g.hc.function(if (b16) "fn_hc_writeback_norm_moe_r" else "fn_hc_writeback_norm_moe"),
             .wbn_slices = try g.hc.function("fn_hc_writeback_norm_slices"),
             .tap = try g.hc.function("fn_tap_rows"),
             .normalize = try g.hc.function("fn_hc_normalize"),
@@ -521,6 +527,25 @@ pub const Glue = struct {
             },
             else => return error.RowShape,
         }
+    }
+
+    /// hcWritebackNorm mode 2 with the slots' rows in bf16 (TF_FLASHNEXT_MOE_B16).
+    pub fn hcWritebackNormMoeB16(g: *const Glue, s: cuda.Stream, h: u64, hout: u64, pss: u64, inj: u64, y: u64, wts: u64, scale: u64, norm: u64, eps: f32, rows: usize, dims: usize, streams: usize, topk: usize, slots: usize) !void {
+        if (dims != wt.dims or streams != 4) return error.RowShape;
+        var a: cuda.Args = .{};
+        ptrs(&a, &.{ h, hout, pss, inj, y, wts, scale, norm });
+        a.add(eps);
+        ints(&a, &.{ topk, slots });
+        try go(g.f.wbn_moe_b16, s, .{ rows, 1, 1 }, 256, 0, &a);
+    }
+
+    /// hcWriteback mode 2 with the slots' rows in bf16 (TF_FLASHNEXT_MOE_B16).
+    pub fn hcWritebackMoeB16(g: *const Glue, s: cuda.Stream, h: u64, hout: u64, pss: u64, inj: u64, y: u64, wts: u64, rows: usize, dims: usize, streams: usize, topk: usize, slots: usize) !void {
+        if (dims % 256 != 0 or streams > 8) return error.RowShape;
+        var a: cuda.Args = .{};
+        ptrs(&a, &.{ h, hout, pss, inj, y, wts });
+        ints(&a, &.{ dims, streams, topk, slots });
+        try go(g.f.wb_moe_b16, s, .{ rows, dims / 256, 1 }, 256, 0, &a);
     }
 
     /// Mode 0: the streams' sums; 2: the MoE slots (fp32 y and weights) written back; 4: `world` fp32 K slices.

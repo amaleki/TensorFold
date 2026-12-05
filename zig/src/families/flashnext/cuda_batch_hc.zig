@@ -44,8 +44,12 @@ pub fn writebackNorm(pass: anytype, hc_w: wt.HcW, r0: usize, n: usize) !void {
         pass.pending_f32 = false;
         return pass.tri.hcWritebackNorm(h, h, pss, s.moe_f32 + r0 * dims * 4, inj, dummy, dummy, scale, norm, eps, rs, n, dims, streams, 4, 1, 1, 1);
     }
-    const y = s.y + r0 * s.slots * dims * 4;
     const wts = s.wts + r0 * s.slots * 4;
+    if (pass.slots_b16) {
+        pass.slots_b16 = false;
+        return pass.tri.hcWritebackNormMoeB16(h, h, pss, inj, s.y + r0 * s.slots * dims * 2, wts, scale, norm, eps, n, dims, streams, s.slots - 1, s.slots);
+    }
+    const y = s.y + r0 * s.slots * dims * 4;
     try pass.tri.hcWritebackNorm(h, h, pss, dummy, inj, y, wts, scale, norm, eps, rs, n, dims, streams, 2, s.slots - 1, s.slots, 1);
 }
 

@@ -114,6 +114,8 @@ pub fn Pass(comptime Tri: type) type {
         prepared: bool = false,
         /// The pending write-back's branch sits in fp32 in moe_f32 (something added to it, or it is kept).
         pending_f32: bool = false,
+        /// The pending MoE write-back's slots y are bf16 rows [rows, 11, dims] (TF_FLASHNEXT_MOE_B16; set by the layer's experts), else fp32.
+        slots_b16: bool = false,
         /// This layer's out projection leaves part's other slices alone; its writeback adds the zero slice once.
         zero_slices: bool = false,
         /// stageWindow queued the pass's uploads (ids, positions, n-gram rows): it launches kernels alone (graphs).
@@ -176,8 +178,12 @@ pub fn Pass(comptime Tri: type) type {
                 try self.tri.hcWriteback(h, h, pss, s.moe_f32 + r0 * dims * 4, "*fp32", inj, dummy, "*bf16", dummy, "*bf16", rs, n, dims, streams, 4, 1, 1, 1);
                 return;
             }
-            const y = s.y + r0 * s.slots * dims * 4;
             const wts = s.wts + r0 * s.slots * 4;
+            if (self.slots_b16) {
+                self.slots_b16 = false;
+                return self.tri.hcWritebackMoeB16(h, h, pss, inj, s.y + r0 * s.slots * dims * 2, wts, n, dims, streams, s.slots - 1, s.slots);
+            }
+            const y = s.y + r0 * s.slots * dims * 4;
             try self.tri.hcWriteback(h, h, pss, dummy, "*bf16", inj, y, "*fp32", wts, "*fp32", rs, n, dims, streams, 2, s.slots - 1, s.slots, 1);
         }
 
@@ -457,7 +463,13 @@ pub fn Pass(comptime Tri: type) type {
             try self.copy(keep.moe_wts, s.wts, pairs * 4);
             const e = experts_n + 1;
             const plan: cuda.grouped.Plan = .{ .members = s.members, .items = s.items, .counts = s.counts, .rank = s.rank, .hist = s.hist };
-            if (lw.native_experts) |*native| return moe_native.run(self, native, n, pairs, plan);
+            self.slots_b16 = false;
+            if (lw.native_experts) |*native| {
+                // TF_FLASHNEXT_MOE_B16: a prompt pass's slots in bf16 when nothing else reads them and every writer can
+                self.slots_b16 = self.k.forms.moe_b16 and keep.moe_branch == 0 and self.hooks.moe_add == null and
+                    self.m.pocket == null and moe_native.slotsB16(self, native, n);
+                return moe_native.run(self, native, n, pairs, plan);
+            }
             if (n >= 64) {
                 // prompt rows on 64-pair factored tiles, expert_rows' bits
                 try self.k.router.route(self.stream, s.picks, pairs, e, tk.fexp_tile, plan);

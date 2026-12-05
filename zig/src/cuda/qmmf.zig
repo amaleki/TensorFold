@@ -198,6 +198,8 @@ pub const Lane = struct {
     fuse_split_n: usize = 0,
     fuse_s: [2][2][2]Function = undefined, // by halfModeIndex, Out, row tile 16 then 32: the fused form at decode rows
     many: [6]Function = undefined,
+    shared_down_mx: [4]Function = undefined, // the same four launches for an MXFP8 down (qmmf_shared.zig)
+    shared_down_mx_b16: [4]Function = undefined, // ... writing bf16 rows (TF_FLASHNEXT_MOE_B16)
     prompt: ?[2][2]Function = null, // Out, then plain / fused; loadPrompt() fills it on sm_12x
     prompt_k32: ?[2]Function = null, // Out; unsplit BF16 prompt calls, loadPrompt() fills it on sm_12x
     prompt_sms: usize = 0, // the device's SMs: the tile runs when its blocks fill more than half of them
@@ -241,6 +243,14 @@ pub const Lane = struct {
         inline for (@import("qmmf_many.zig").symbols, 0..) |name, i| {
             l.many[i] = try mod.function(name);
             try l.many[i].allowDynamicShared(sharedBytes(.fp4, row_tiles[i / 2]));
+        }
+        for (@import("qmmf_shared.zig").symbols_mx, &l.shared_down_mx) |name, *f| {
+            f.* = try mod.function(name);
+            try f.allowDynamicShared(@max(sharedBytes(.mxfp8, 64), halfShared(.mxfp8)));
+        }
+        for (@import("qmmf_shared.zig").symbols_mx_b16, &l.shared_down_mx_b16) |name, *f| {
+            f.* = try mod.function(name);
+            try f.allowDynamicShared(@max(sharedBytes(.mxfp8, 64), halfShared(.mxfp8)));
         }
         l.half_below = try halfBelow();
         try @import("qmmf_half.zig").apply(&l, d);
@@ -307,6 +317,7 @@ pub const Lane = struct {
 
     pub const matmulMany = @import("qmmf_many.zig").matmulMany;
     pub const matmulF32Strided = @import("qmmf_shared.zig").matmulF32Strided;
+    pub const matmulBf16Strided = @import("qmmf_shared.zig").matmulBf16Strided;
 
     /// The actual prompt selection: loaded tiles, the pinned slice plan, and blocks over half the SMs.
     pub fn usesPrompt(l: Lane, m: usize, w: Weight) bool {

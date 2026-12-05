@@ -3,12 +3,15 @@ const q = @import("qmmf.zig");
 const launch = @import("launch.zig");
 const Stream = @import("stream.zig").Stream;
 pub const symbols = [4][:0]const u8{ "tf_qmmf_shared16_half", "tf_qmmf_shared16", "tf_qmmf_shared32", "tf_qmmf_shared64" };
+pub const symbols_mx = [4][:0]const u8{ "tf_qmmf_shared16_half_mx", "tf_qmmf_shared16_mx", "tf_qmmf_shared32_mx", "tf_qmmf_shared64_mx" };
+/// The MXFP8 launches writing bf16 rows (TF_FLASHNEXT_MOE_B16).
+pub const symbols_mx_b16 = [4][:0]const u8{ "tf_qmmf_shared16_half_mx_b16", "tf_qmmf_shared16_mx_b16", "tf_qmmf_shared32_mx_b16", "tf_qmmf_shared64_mx_b16" };
 
 /// The launch takes it: BF16, one K slice, a shape and strides (`ldx` in, `ldy` out) it addresses; else fall back.
 pub fn eligible(l: q.Lane, m: usize, w: q.Weight, ldx: usize, ldy: usize) bool {
     if (m == 0 or w.n == 0 or w.k == 0 or w.k % q.group != 0 or w.npad < w.n or w.npad % 128 != 0) return false;
     if (ldy < w.n or ldx < w.k or (m > 1 and ldx % 8 != 0)) return false; // rows of x load as 16-byte copies
-    return w.mode == .bf16 and q.planFor(m, w, l.clusters).sk == 1;
+    return (w.mode == .bf16 or w.mode == .mxfp8) and q.planFor(m, w, l.clusters).sk == 1;
 }
 
 pub fn matmulF32Strided(l: q.Lane, s: Stream, x: u64, ldx: usize, m: usize, w: q.Weight, y: u64, ldy: usize) !void {
@@ -22,13 +25,37 @@ pub fn matmulF32Strided(l: q.Lane, s: Stream, x: u64, ldx: usize, m: usize, w: q
     var a: launch.Args = .{};
     a.add(x);
     a.add(w.codes);
+    if (w.mode == .mxfp8) a.add(w.scales);
     a.add(w.scale);
     a.add(y);
     for ([_]usize{ m, w.n, w.k, w.npad, if (m == 1) w.k else ldx, band, ldy }) |v| a.add(@as(i32, @intCast(v)));
-    try launch.launch(l.shared_down[index], .{
+    try launch.launch(if (w.mode == .mxfp8) l.shared_down_mx[index] else l.shared_down[index], .{
         .grid = .{ .x = @intCast(rows * ((w.n + cols - 1) / cols)) },
         .block = .{ .x = 128 },
-        .shared = if (half) q.halfShared(.bf16) else q.sharedBytes(.bf16, @intCast(bm)),
+        .shared = if (half) q.halfShared(w.mode) else q.sharedBytes(w.mode, @intCast(bm)),
+    }, s, &a);
+}
+
+/// matmulF32Strided for an MXFP8 weight with bf16 rows out: the same sums, the product rounded once to bf16 (`ldy` in elements).
+pub fn matmulBf16Strided(l: q.Lane, s: Stream, x: u64, ldx: usize, m: usize, w: q.Weight, y: u64, ldy: usize) !void {
+    if (!eligible(l, m, w, ldx, ldy) or w.mode != .mxfp8) return error.StridedLaneNotSupported;
+    const bm: usize = q.bucket(m);
+    const rows = (m + bm - 1) / bm;
+    const half = bm == 16 and rows * ((w.n + 63) / 64) < l.half_below;
+    const index: usize = if (half) 0 else if (bm == 16) 1 else if (bm == 32) 2 else 3;
+    const cols: usize = if (half) 32 else 64;
+    const band = @max(1, @min(rows, (12 << 20) / (bm * w.k * 2)));
+    var a: launch.Args = .{};
+    a.add(x);
+    a.add(w.codes);
+    a.add(w.scales);
+    a.add(w.scale);
+    a.add(y);
+    for ([_]usize{ m, w.n, w.k, w.npad, if (m == 1) w.k else ldx, band, ldy }) |v| a.add(@as(i32, @intCast(v)));
+    try launch.launch(l.shared_down_mx_b16[index], .{
+        .grid = .{ .x = @intCast(rows * ((w.n + cols - 1) / cols)) },
+        .block = .{ .x = 128 },
+        .shared = if (half) q.halfShared(w.mode) else q.sharedBytes(w.mode, @intCast(bm)),
     }, s, &a);
 }
 
@@ -65,7 +92,7 @@ test "shared down stride: geometry, output address and stride match the contiguo
         try std.testing.expectEqual(if (i == 0) q.halfShared(.bf16) else q.sharedBytes(.bf16, q.bucket(rows)), Mock.smem);
     }
     var other = w;
-    other.mode = .mxfp8;
+    other.mode = .fp4;
     try std.testing.expectError(error.StridedLaneNotSupported, l.matmulF32Strided(s, 12, 640, 64, other, 1000, 28160));
     other = w;
     other.k = 6144;

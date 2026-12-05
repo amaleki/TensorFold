@@ -132,6 +132,34 @@ TF_SHARED_DOWN(tf_qmmf_shared32, 32, 64)
 TF_SHARED_DOWN(tf_qmmf_shared64, 64, 64)
 #undef TF_SHARED_DOWN
 
+// The same for an MXFP8 down of one K slice: qmmf_kernel<MXFP8, BM, BN, 1, 4, 4, true, false, false>'s body and bits.
+#define TF_SHARED_DOWN_MX(NAME, BM, BN) \
+extern "C" __global__ void __launch_bounds__(128) NAME( \
+        const __nv_bfloat16* x, const unsigned char* w, const uint8_t* bs, float scale, float* out, \
+        int M, int N, int K, int npad, int ldx, int group, int ldy) { \
+    qmmf_body<MXFP8, BM, BN, 1, 4, 4, true, false, false>( \
+        x, w, bs, scale, out, nullptr, M, N, K, 1, npad, ldx, group, ldy); \
+}
+TF_SHARED_DOWN_MX(tf_qmmf_shared16_half_mx, 16, 32)
+TF_SHARED_DOWN_MX(tf_qmmf_shared16_mx, 16, 64)
+TF_SHARED_DOWN_MX(tf_qmmf_shared32_mx, 32, 64)
+TF_SHARED_DOWN_MX(tf_qmmf_shared64_mx, 64, 64)
+#undef TF_SHARED_DOWN_MX
+
+// The same MXFP8 shared down writing bf16 rows (TF_FLASHNEXT_MOE_B16): the product rounded once, as the F32=false body stores it.
+#define TF_SHARED_DOWN_MX_B16(NAME, BM, BN) \
+extern "C" __global__ void __launch_bounds__(128) NAME( \
+        const __nv_bfloat16* x, const unsigned char* w, const uint8_t* bs, float scale, __nv_bfloat16* out, \
+        int M, int N, int K, int npad, int ldx, int group, int ldy) { \
+    qmmf_body<MXFP8, BM, BN, 1, 4, 4, false, false, false>( \
+        x, w, bs, scale, out, nullptr, M, N, K, 1, npad, ldx, group, ldy); \
+}
+TF_SHARED_DOWN_MX_B16(tf_qmmf_shared16_half_mx_b16, 16, 32)
+TF_SHARED_DOWN_MX_B16(tf_qmmf_shared16_mx_b16, 16, 64)
+TF_SHARED_DOWN_MX_B16(tf_qmmf_shared32_mx_b16, 32, 64)
+TF_SHARED_DOWN_MX_B16(tf_qmmf_shared64_mx_b16, 64, 64)
+#undef TF_SHARED_DOWN_MX_B16
+
 template <bool F32>
 __global__ void reduce_kernel(const float* __restrict__ part, void* __restrict__ out, long long total, int SK,
                               float scale) {
