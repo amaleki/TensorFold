@@ -592,3 +592,6 @@ extern "C" __global__ void fn_ep_picks(const int* __restrict__ picks, int* __res
 
 // The prompt GDN block in one kernel a value head (front, chain, gated norm; their bits), no fp32 rows through memory.
 #include "flashnext_gdn_fused.cuh"
+
+// The prompt GDN block chunkwise (WY form, TF_FLASHNEXT_GDN_WY): not the same bits, opt-in.
+#include "flashnext_gdn_wy.cuh"

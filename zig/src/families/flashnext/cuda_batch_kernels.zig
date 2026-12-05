@@ -44,6 +44,8 @@ pub const Forms = struct {
     fact_rows: usize = 64, // TF_FLASHNEXT_FACT_ROWS (maxInt: never)
     readout_fused: bool = true, // TF_FLASHNEXT_READOUT_FUSED
     mx_min_n: usize = 1024, // TF_FLASHNEXT_PROMPT_MX128 (0: the exact kernels in prompt passes too)
+    shared_mx: bool = false, // TF_FLASHNEXT_PROMPT_SHARED_MX: the shared expert's prompt rows on that tile too
+    gdn_wy: bool = false, // TF_FLASHNEXT_GDN_WY: prompt passes' DeltaNet chunkwise on tensor cores (not the same bits)
 
     pub fn resolve() Forms {
         return .{
@@ -55,6 +57,8 @@ pub const Forms = struct {
             .fact_rows = @import("cuda_nvfp4_tile.zig").factRows(),
             .readout_fused = @import("readout_fused.zig").on(),
             .mx_min_n = @import("cuda_prompt_knobs.zig").mx128MinN(),
+            .shared_mx = @import("cuda_prompt_knobs.zig").sharedMx(),
+            .gdn_wy = @import("cuda_prompt_knobs.zig").gdnWy(),
         };
     }
 };
@@ -92,6 +96,8 @@ pub const Kernels = struct {
     /// The DeltaNet kernels for the whole layer's heads and for a rank's half under the head split (gdnSet).
     gdn: Gdn,
     gdn_h8: Gdn,
+    /// TF_FLASHNEXT_GDN_WY=1: fn_gdn_wy, the whole layer's heads only (null: off).
+    gdn_wy: ?cuda.Function = null,
     /// TF_FLASHNEXT_KEEP_LATE (whole heads only): the front into a stream's pending-row log, the chain with them.
     front_log: cuda.Function,
     chain_late: cuda.Function,
@@ -157,6 +163,12 @@ pub const Kernels = struct {
         k.select_lanes = try k.batch.function("fn_qsa_select_lanes");
         k.gdn = try Gdn.load(k.batch, "");
         k.gdn_h8 = try Gdn.load(k.batch, "_h8");
+        k.gdn_wy = null;
+        if (k.forms.gdn_wy) {
+            const f = try k.batch.function("fn_gdn_wy");
+            try f.allowDynamicShared(state.gdn_wy_smem);
+            k.gdn_wy = f;
+        }
         k.front_log = try k.batch.function("fn_gdn_front_log");
         k.chain_late = try k.batch.function("fn_gdn_rows_late");
         k.lanes_keep = try k.batch.function("fn_gdn_lanes_keep");

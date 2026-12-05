@@ -35,6 +35,18 @@ pub fn launch(f: cuda.Function, stream: cuda.Stream, in: In, rows: usize, out: u
     try cuda.launch.launch(f, .{ .grid = .{ .x = in.heads.nv }, .block = .{ .x = parts.gdn_fused_threads }, .shared = parts.gdn_fused_smem }, stream, &a);
 }
 
+/// fn_gdn_wy (flashnext_gdn_wy.cuh) over `rows` rows, whole heads and no cache marks: out and xs, the state as fn_gdn_fused takes and leaves it.
+pub fn launchWy(f: cuda.Function, stream: cuda.Stream, in: In, rows: usize, out: u64, xs: u64) !void {
+    var a: cuda.Args = .{};
+    for ([_]u64{ in.proj, in.conv, in.cw, in.a_log, in.dt, in.state, in.state_out }) |v| a.add(v);
+    a.add(@as(c_int, @intCast(rows)));
+    a.add(in.norm);
+    a.add(eps);
+    for ([_]u64{ out, xs, 0 }) |v| a.add(v); // no fp32 readouts kept
+    std.debug.assert(in.heads.nv == gdn.nv and in.cuts[0].row == 0 and in.cuts[1].row == 0);
+    try cuda.launch.launch(f, .{ .grid = .{ .x = in.heads.nv }, .block = .{ .x = parts.gdn_wy_threads }, .shared = parts.gdn_wy_smem }, stream, &a);
+}
+
 /// fn_gdn_norm over `rows` readouts ys: the gated norm into out, its sums into xs.
 pub fn norm(f: cuda.Function, stream: cuda.Stream, ys: u64, proj: u64, norm_w: u64, out: u64, xs: u64, rows: usize, heads: Heads) !void {
     var b: cuda.Args = .{};

@@ -68,6 +68,10 @@ pub const chain_tpr_smem: u32 = 2 * 16 * (3 * 128 * 4 + 16);
 pub const gdn_fused_smem: u32 = chain_tpr_smem + 2 * 16 * 128 * 4 + 16 * 2 * 128 * 4 + 16 * 4;
 /// fn_gdn_fused's block: 256 chain threads and 128 producer threads.
 pub const gdn_fused_threads: u32 = 384;
+/// fn_gdn_wy's shared memory (gdn_wy::SMEM): two buffer sets of 16-row chunks and the producers' scratch.
+pub const gdn_wy_smem: u32 = 90176;
+/// fn_gdn_wy's block: 256 consumer threads (the state) and 256 producer threads (the chunks' inputs).
+pub const gdn_wy_threads: u32 = 512;
 /// Pairs an expert item takes: the core rows kernel's tile.
 const rows_tile: usize = cuda.experts.RowsExperts.tile;
 const plan_small: usize = cuda.grouped.small;
