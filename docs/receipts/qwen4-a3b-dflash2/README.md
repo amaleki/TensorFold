@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B + DFlash2 on one DGX Spark: receipts for branch `qwen4-a3b-dflash2`
 
-Measured 2026-12-04 on one DGX Spark (GB10, sm_121, CUDA 13.0), branch commit `7815c4ef`, built with
+Measured 2026-12-04 on one DGX Spark (GB10, sm_121, CUDA 13.0), built with
 `-Doptimize=ReleaseFast -Dsm=121 -Dflashnext-shape=a3b`. Drafter `RadixArk/Qwen4-35B-A3B-Dflash2` on every run,
 65,536-token context, prompt cache off. The base of the branch is the DFlash2 fork
 `drowzeys/keys-TF-Qwen4-35B-NVFP4-DFlash2-DGX-Spark` v1.1 (`edc796e3`, upstream `c05d9ff3` plus seven patches).
@@ -15,35 +15,42 @@ TF_FLASHNEXT_MOE_B16=1 TF_FLASHNEXT_CHUNK_SOLO=8192
 
 ## Results
 
-| Receipt | Tool | Result |
-|---|---|---|
-| [`default-path/`](default-path/perf-receipt.json) | `tools/perf_receipt.py`, fork binary vs branch binary, no branch switches, checkpoint `RadixArk/Qwen4-35B-A3B-NVFP4` | Tokens equal on all four prompts; drafted equals plain; 80.6 → 86.4 tok/s (+7.2%, base-vs-base noise 2.8%). |
-| [`recommended/`](recommended/perf-receipt.json) | `tools/perf_receipt.py`, the branch binary with switches unset vs set, checkpoint `local-inference-lab/Qwen4-35B-A3B-NVFP4@42496ec4a707`, two ABBA blocks | 96.9 → 110.4 tok/s (+14.0%, noise 0.9%). Tokens differ from the unset run, as expected: dense weights are re-quantized. **Drafted does not equal plain** on `prose_greedy` (see below). |
-| [`decode/decode.json`](decode/decode.json) | `tools/bench_openai.py`, 256 tokens, 3 reps, greedy, recommended switches | 108.3 tok/s (code), 104.4 tok/s (chat, thinking off). |
-| [`decode/concurrent.json`](decode/concurrent.json) | `tools/bench_concurrent.py --levels 1,4 --alone --serial`, recommended switches | 1 stream 108.3 / 104.4 tok/s; 4 streams 317.8 / 292.6 tok/s aggregate. Each concurrent reply equals its solo run (30 of 30). **The solo run does not equal `"draft": false`** on either prompt. |
+| Receipt | Commit | Tool | Result |
+|---|---|---|---|
+| [`default-path/`](default-path/perf-receipt.json) | `7815c4ef` | `tools/perf_receipt.py`, fork binary vs branch binary, no branch switches, checkpoint `RadixArk/Qwen4-35B-A3B-NVFP4` | Tokens equal on all four prompts; drafted equals plain; 80.6 → 86.4 tok/s (+7.2%, base-vs-base noise 2.8%). |
+| [`recommended/`](recommended/perf-receipt.json) | `e41901f6` | `tools/perf_receipt.py`, the branch binary with switches unset vs set, checkpoint `local-inference-lab/Qwen4-35B-A3B-NVFP4@42496ec4a707`, two ABBA blocks | 96.9 → 110.5 tok/s (+14.0%, noise 1.6%). Tokens differ from the unset run, as expected: dense weights are re-quantized. Drafted equals plain. |
+| [`decode/decode.json`](decode/decode.json) | `e41901f6` | `tools/bench_openai.py`, 256 tokens, 3 reps, greedy, recommended switches | 107.7 tok/s (code), 104.0 tok/s (chat, thinking off). |
+| [`decode/concurrent.json`](decode/concurrent.json) | `e41901f6` | `tools/bench_concurrent.py --levels 1,4 --alone --serial`, recommended switches | 1 stream 107.7 / 103.8 tok/s; 4 streams 325.4 / 292.2 tok/s aggregate. Each concurrent reply equals its solo run (30 of 30) and each solo run equals `"draft": false` (4 of 4). |
 
-## Known failure: drafted output differs from undrafted output with the recommended switches
+Also checked on `e41901f6` with the recommended switches, by a separate client: a reply with drafting on equals the
+same request with `"draft": false` on six prompts (prose, code, maths, essay, SQL, chat; 200 tokens), greedy (6 of
+6) and sampled with a fixed seed at temperature 1.0, top_p 0.95, top_k 20 (6 of 6).
 
-TensorFold's contract is that a drafted reply equals the same engine's `"draft": false` reply token for token.
-With no branch switches set that holds (default-path receipt). With the recommended switches it does not: both
-`perf_receipt.py --check-draft` and `bench_concurrent.py --serial` report a difference. Which switch causes it has
-not been isolated. Until it is, treat the recommended switches as changing greedy output depending on drafting.
+## A defect these receipts found, fixed in `e41901f6`
+
+At `7815c4ef` the recommended switches broke the drafted-equals-plain contract: `perf_receipt.py --check-draft` and
+`bench_concurrent.py --serial` both reported different tokens. A per-switch bisect isolated
+`TF_FLASHNEXT_HEAD_FULL_MXFP8`: undrafted rounds did not say whether their rows were greedy, and the MXFP8 copy of
+the output head scored them, while drafted windows used the exact BF16 two-stage head. Since `e41901f6` only rows
+known to be sampled whole rows take the copy. No other switch showed a difference when tested alone.
 
 ## Not run
 
 - `tensorfold benchmark` (community-v2): the managed run refuses `model_type qwen4_moe`, and the attached run
   still asks for a model ID this build does not list.
-- `tools/exact_restarts.py`: needs a raw-logit recording to select near-tie prompts; none was made.
+- `tools/exact_restarts.py`: needs a raw-logit recording to select near-tie prompts; none was made. Resumed versus
+  fresh prompts are therefore not checked by a project tool on this branch.
 - Cold prefill at 2k, 8k, 32k and 64k with the project's clients. A separate client measured time to first token
-  on this build with the recommended switches: 6.26 s at 32,000 prompt tokens and 19.8 s at 100,000.
+  with the recommended switches at `7815c4ef`: 6.26 s at 32,000 prompt tokens and 19.8 s at 100,000.
 
 ## Notes on the receipts
 
 - Both binaries were started through a two-line wrapper script that sets the environment, so the
   `*_binary_sha256` fields in the perf receipts are the wrappers' hashes. The binaries themselves:
   fork v1.1 `de4cee42c0211b48e4954ad4353e4fa15500d2a5d0b32b1f34260cb309d963b0`,
-  branch `9e31e268f1e6663d3e2b2025f75527875874a7fec86cfb87a191e5baa21e7795`.
+  branch at `7815c4ef` `9e31e268f1e6663d3e2b2025f75527875874a7fec86cfb87a191e5baa21e7795`,
+  branch at `e41901f6` `93f572edfea915507dc0c65ee51b5e067cf73a8c59f1e004f7106f75c42155e6`.
 - The fork binary cannot load the `local-inference-lab` checkpoint (a stitched group mixes MXFP8 and BF16 parts;
   the branch adds that loader), so the fork-vs-branch comparison uses the fork's own checkpoint.
 - In the recommended receipt base and head are the same commit; only the environment differs.
-- `decode/holds.txt`: the drafter's verified windows by depth during the decode and concurrency runs.
+- `decode/holds.txt`: the drafter's verified windows by depth during the served checks.
