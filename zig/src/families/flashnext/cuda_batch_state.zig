@@ -159,6 +159,8 @@ pub const Hooks = struct {
     marks: [max_marks]Mark = .{ .{}, .{} },
     /// TF_FLASHNEXT_GRAPH_TAIL: a lone verify's copies and row best around the pass, in its graph when it has one.
     tail: ?*const @import("cuda_graph_tail.zig").Tail = null,
+    /// `.all` rows drawn greedily (1) or from a top_k <= 64 (k) take the two-stage head (cuda_head2.zig); 0: the full head.
+    head_k: u8 = 0,
 };
 
 /// Rows a layer's pending-row log holds, and the pending count past which a chain stores its state in place.
@@ -573,6 +575,8 @@ pub const Model = struct {
     layers: []const Layer,
     mixer: HcW,
     head: Q4,
+    /// The two-stage head beside `head` (cuda_head2.zig), null: off.
+    head2: ?*const @import("cuda_head2.zig").Head2 = null,
     ngram: *const ple.Ngram,
     /// The engine's own adds to the MoE outputs: a taught folder's pockets (null: none).
     pocket: ?MoeAdd = null,
