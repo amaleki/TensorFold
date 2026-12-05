@@ -1,0 +1,5 @@
+info: flashnext: DFlash2 holds of 1 drafts: 318 verified, 0.70 drafts kept a round
+info: flashnext: DFlash2 holds of 2 drafts: 2120 verified, 1.24 drafts kept a round
+info: flashnext: DFlash2 holds of 3 drafts: 357 verified, 1.31 drafts kept a round
+info: flashnext: DFlash2 holds of 4 drafts: 1343 verified, 1.64 drafts kept a round
+info: flashnext: DFlash2 holds of 5 drafts: 176 verified, 2.14 drafts kept a round
