@@ -1,3 +1,18 @@
+> **This is a fork, on branch `qwen4-a3b-dflash2`: TensorFold tuned for Qwen4-35B-A3B (NVFP4) with the DFlash2 drafter on one DGX Spark.**
+>
+> It starts from the DFlash2 fork [`drowzeys/keys-TF-Qwen4-35B-NVFP4-DFlash2-DGX-Spark`](https://github.com/drowzeys/keys-TF-Qwen4-35B-NVFP4-DFlash2-DGX-Spark)
+> v1.1 (upstream [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold) at `c05d9ff3` plus seven patches) and adds a loader for the
+> `local-inference-lab/Qwen4-35B-A3B-NVFP4` checkpoint and a set of opt-in speed switches.
+>
+> - With no switch set, tokens are identical to the base fork and decoding is about 7% faster.
+> - With the recommended switches, decoding is a further 14% faster (about 108 tok/s on code, 325 tok/s across four
+>   streams), but dense weights are re-quantized, so tokens differ from upstream.
+> - In both modes drafted output equals `"draft": false`, concurrent equals solo, and resumed equals fresh. Images work with `--vision`.
+>
+> Measured on one machine only (GB10, sm_121). The receipts, the scripts behind them and what was not tested are in
+> [`docs/receipts/qwen4-a3b-dflash2/`](docs/receipts/qwen4-a3b-dflash2/README.md). The branch as a whole is not meant for
+> upstream, which does not take lower-precision formats. Everything below is upstream's README.
+
 <p align="center">
   <a href="https://ko-fi.com/ashxhart">Help Support TensorFold</a> ·
   <a href="https://x.com/tensorfold_dev">@tensorfold_dev on X</a>
