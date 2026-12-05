@@ -94,8 +94,8 @@ pub fn projectHead(self: anytype, out: u64, n: usize) !void {
 pub fn projectHeadAs(self: anytype, out: u64, n: usize, exact: bool) !void {
     const s = self.s;
     if (self.m.head.n == vocab) {
-        const head = if (exact) self.m.head else self.m.head_full orelse self.m.head;
-        _ = try self.lane(s.mixed, s.xsm, head, out, s.dummy, n, 1);
+        const w = if (exact) self.m.head else self.m.head_full orelse self.m.head;
+        _ = try self.lane(s.mixed, s.xsm, w, out, s.dummy, n, 1);
         return;
     }
     if (self.m.head.n != vocab / 2 or n > s.cap or n > s.head_rows) return error.UnexpectedTensor;
