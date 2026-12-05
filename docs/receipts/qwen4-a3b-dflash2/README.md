@@ -30,7 +30,7 @@ same request with `"draft": false` on six prompts (prose, code, maths, essay, SQ
 
 One more run of the `e41901f6` binary with the recommended switches, two streams, a 131,072-token context and an
 8 GiB prompt cache. The clients are small scripts of this branch's author, not project tools; they and the log are in
-[`vision-resume/`](vision-resume/checks.log).
+[`vision-resume/`](vision-resume/checks.txt).
 
 | Check | Result |
 |---|---|

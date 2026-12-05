@@ -1,0 +1,56 @@
+=== stage9 (e41901f6), recommended switches, 2026-12-05 05:03:32
+
+##### fresh:  (05:03:33, MemAvailable 103 GiB)
+startup_s 31
+info: flashnext: DFlash2 drafter, block 8, causal block attention, a hold level 0.23 ms
+info: flashnext: a drafter taps 5 layers (mixed of the streams), 8320 ring rows a stream
+[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 25.96 GiB; 2 streams at once, 3.67 GiB each at a 131072-token window, of 63.9 GiB left after a 12.3 GiB reserve; prompts in passes of up to 8192 rows, a 8.0 GiB prompt cache; own glue kernels
+[tensorfold] serving Qwen4-35B-A3B at http://127.0.0.1:8888/v1 (sampling: temperature 1.0, top_k 20, top_p 0.95; drafts: DFlash2 (/root/.cache/huggingface/hub/models--RadixArk--Qwen4-35B-A3B-Dflash2/snapshots/cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7) + copies, draft KV 10567680 bytes, bf16, per stream; context: 131072; loaded in
+[tensorfold] request limits: images none, videos none; context 131072 tokens; reply at most 131071 tokens (32768 without max_tokens); tools accepted, tool_choice "required" too
+MemAvailable after load 75 GiB
+fresh short/greedy: prompt_tokens 110 cached 0
+fresh short/sampled: prompt_tokens 114 cached 0
+fresh code/greedy: prompt_tokens 166 cached 0
+fresh code/sampled: prompt_tokens 170 cached 0
+fresh long/greedy: prompt_tokens 7729 cached 0
+fresh long/sampled: prompt_tokens 7733 cached 0
+fresh long2/greedy: prompt_tokens 11683 cached 0
+fresh long2/sampled: prompt_tokens 11687 cached 0
+
+##### vision: --vision (05:04:27, MemAvailable 103 GiB)
+startup_s 35
+[tensorfold] warning: libturbojpeg.so.0 is required for JPEG inputs (--vision); install libjpeg-turbo 3.1.4.1 and set TENSORFOLD_LIBTURBOJPEG to its file, or put it on the documented loader path
+[tensorfold] warning: libwebpdecoder.so.3 is required for WebP inputs (--vision); install libwebp 1.6.0 and set TENSORFOLD_LIBWEBP to its decoder file, or put it on the documented loader path
+info: flashnext: DFlash2 drafter, block 8, causal block attention, a hold level 0.23 ms
+info: flashnext: a drafter taps 5 layers (mixed of the streams), 8320 ring rows a stream
+[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 27.47 GiB; 2 streams at once, 3.69 GiB each at a 131072-token window, of 62.2 GiB left after a 12.3 GiB reserve; prompts in passes of up to 8192 rows, a 8.0 GiB prompt cache; own glue kernels
+[tensorfold] serving Qwen4-35B-A3B at http://127.0.0.1:8888/v1 (sampling: temperature 1.0, top_k 20, top_p 0.95; drafts: DFlash2 (/root/.cache/huggingface/hub/models--RadixArk--Qwen4-35B-A3B-Dflash2/snapshots/cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7) + copies, draft KV 10567680 bytes, bf16, per stream; context: 131072; loaded in
+[tensorfold] request limits: images 4 per request, videos none; context 131072 tokens; reply at most 131071 tokens (32768 without max_tokens); tools accepted, tool_choice "required" too
+MemAvailable after load 73 GiB
+vision halves: RIGHT prompt_tokens 122 drafted 0.40s plain 0.20s (8 tok); greedy drafted==plain True; sampled drafted==plain True; reply: 'left=red, right=blue'
+vision stripes: RIGHT prompt_tokens 107 drafted 0.18s plain 0.15s (6 tok); greedy drafted==plain True; sampled drafted==plain True; reply: 'green, white, black'
+vision quadrants: RIGHT prompt_tokens 1075 drafted 1.36s plain 1.10s (47 tok); greedy drafted==plain True; sampled drafted==plain True; reply: 'Based on the image, the colours of the four quadrants are:\n\n*   **Top-left:** Red\n*   **Top-right:** Green\n*   **Bottom-left:** Blue\n*   **Bottom-right:** Yello'
+vision shape: RIGHT prompt_tokens 305 drafted 0.74s plain 0.87s (38 tok); greedy drafted==plain True; sampled drafted==plain True; reply: 'The image shows a solid red circle centered on a plain white background. The circle is uniformly colored with no visible texture or gradient, and the background'
+vision story: 360 tok in 5.64s = 63.8 tok/s end to end (prompt_tokens 294)
+vision summary: right 4/4, greedy equal 4/4, sampled equal 4/4
+MemAvailable after images 73 GiB
+resume short/greedy: EQUAL prompt_tokens 110 cached 62
+resume short/sampled: EQUAL prompt_tokens 114 cached 66
+resume code/greedy: EQUAL prompt_tokens 166 cached 121
+resume code/sampled: EQUAL prompt_tokens 170 cached 125
+resume long/greedy: EQUAL prompt_tokens 7729 cached 7685
+resume long/sampled: EQUAL prompt_tokens 7733 cached 7689
+resume long2/greedy: EQUAL prompt_tokens 11683 cached 11630
+resume long2/sampled: EQUAL prompt_tokens 11687 cached 11634
+resume summary: 8/8 equal to fresh
+greedy: 6/6 equal -- prose: EQUAL; code: EQUAL; maths: EQUAL; essay: EQUAL; sql: EQUAL; chat: EQUAL
+sampled seed 4242: 6/6 equal -- prose: EQUAL; code: EQUAL; maths: EQUAL; essay: EQUAL; sql: EQUAL; chat: EQUAL
+MemAvailable 68 GiB
+--- quality eval 05:07:13
+tools   20/20  mean completion tokens 82  wall 15s
+agent   6/6  mean completion tokens 143  wall 8s
+gsm8k   39/40  mean completion tokens 253  wall 48s
+mmlupro 55/70  mean completion tokens 1511  wall 803s
+eval exit 0 05:21:47
+MemAvailable 65 GiB
+=== done 05:21:53
