@@ -4,10 +4,22 @@
 > v1.1 (upstream [`ashhart/TensorFold`](https://github.com/ashhart/TensorFold) at `c05d9ff3` plus seven patches) and adds a loader for the
 > `local-inference-lab/Qwen4-35B-A3B-NVFP4` checkpoint and a set of opt-in speed switches.
 >
-> - With no switch set, tokens are identical to the base fork and decoding is about 7% faster.
-> - With the recommended switches, decoding is a further 14% faster (about 108 tok/s on code, 325 tok/s across four
->   streams), but dense weights are re-quantized, so tokens differ from upstream.
-> - In both modes drafted output equals `"draft": false`, concurrent equals solo, and resumed equals fresh. Images work with `--vision`.
+> | One DGX Spark, Qwen4-35B-A3B NVFP4 + DFlash2 | Switches unset | Recommended switches |
+> |---|---|---|
+> | Tokens against the base fork | identical | differ (dense weights re-quantized) |
+> | Decode against the base fork, `perf_receipt.py` | +7.2% | a further +14.0% |
+> | Base fork's own benchmark, greedy Rust prompt (base fork: 93 to 94 tok/s) | | 139 tok/s |
+> | 16-prompt suite of another TensorFold recipe, mean (theirs: 96.7 lossless, 109.6 fast) | 117.8 tok/s | 123.7 tok/s |
+> | Same suite: code / maths / prose | 162 / 164 / 76 tok/s | 164 / 178 / 80 tok/s |
+> | 8 users at once, sampled essays (theirs: 188 lossless, 213 fast) | 199 tok/s | 219 tok/s |
+> | 4 streams, short greedy code prompts, `bench_concurrent.py` | | 325 tok/s |
+> | llama-benchy, 2,048-token prompt, 128 out, 1 stream | | 104 tok/s |
+> | Prompt reading | | about 4,850 tok/s |
+>
+> In both modes drafted output equals `"draft": false`, concurrent equals solo, and resumed equals fresh. Images work
+> with `--vision`. An arithmetic probe (400 and 200 items) showed no loss from the switches. Known limits: prose
+> decodes at about half the speed of code, and concurrent prompts are read one after another, so several long prompts
+> at once wait on each other.
 >
 > Measured on one machine only (GB10, sm_121). The receipts, the scripts behind them and what was not tested are in
 > [`docs/receipts/qwen4-a3b-dflash2/`](docs/receipts/qwen4-a3b-dflash2/README.md). The branch as a whole is not meant for
